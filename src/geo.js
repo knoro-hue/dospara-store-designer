@@ -71,6 +71,24 @@ export function toLocal(latlngs) {
   return { pts, origin: { lat: lat0, lng: lng0 } };
 }
 
+/** 緯度経度 → 指定原点基準のメートル座標 */
+export function project(lat, lng, origin) {
+  const k = Math.PI / 180;
+  return { x: (lng - origin.lng) * k * R_EARTH * Math.cos(origin.lat * k), n: (lat - origin.lat) * k * R_EARTH };
+}
+
+/** ストリートビューのURL → カメラ位置・方位・傾き・画角 */
+export function parseStreetViewUrl(url) {
+  const m = String(url || '').match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,([\d.]+)a)?(?:,([\d.]+)y)?(?:,([\d.]+)h)?(?:,([\d.]+)t)?/);
+  if (!m) return null;
+  return {
+    lat: +m[1], lng: +m[2],
+    fov: m[4] ? +m[4] : 90,
+    heading: m[5] ? +m[5] : 0,
+    pitch: m[6] ? +m[6] - 90 : 0, // t=90 が水平
+  };
+}
+
 /** 幅×奥行の長方形（正面が南＝辺1） */
 export function rectLocal(w, d) {
   return [

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { parseCoords, toLocal, rectLocal, edges as edgeList } from './geo.js';
+import { parseCoords, toLocal, rectLocal, edges as edgeList, project, parseStreetViewUrl } from './geo.js';
 import { buildStore, edgeLabels, parseFloors } from './builder.js';
 import * as gh from './github.js';
 import defaultTemplates from '../data/templates.json';
@@ -36,6 +36,10 @@ let state = {
   mix: Object.fromEntries(ELEMENTS.map(([k]) => [k, 'photo-koriyama'])),
   showLabels: true,
   night: false,
+  // 写真合成（ストリートビュー）
+  photo: { enabled: false, url: '', lat: null, lng: null, heading: 0, pitch: 0, fov: 90, camH: 2.5, fwd: 0, side: 0,
+    crop: { top: 0, bottom: 0, left: 0, right: 0 }, exterior: false, shadow: 0.35, sunAz: 200, exposure: 1.0,
+    mode: 'arrange', paint: 0.85, bright: 1.45, contrast: 0.85, roofExtra: 0 },
 };
 // 共有中の物件（GitHub 上のファイル）
 let shared = { id: null, sha: null, thumbSha: null, dirty: false };
@@ -50,6 +54,7 @@ function load() {
       if (sameVer && s.templates?.length) templates = s.templates;
       if (s.state) state = { ...state, ...s.state, site: { ...state.site, ...s.state.site }, mix: sameVer ? { ...state.mix, ...s.state.mix } : state.mix };
       if (s.shared) shared = { ...shared, ...s.shared };
+      state.photo = { mode: 'arrange', paint: 0.85, bright: 1.45, contrast: 0.85, roofExtra: 0, ...state.photo };
     }
   } catch (e) { /* 保存領域が使えない環境 */ }
 }
@@ -59,7 +64,7 @@ function save() {
 
 // ---------- 3D ----------
 const canvasWrap = $('view');
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -99,28 +104,42 @@ sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.02;
 const nightFill = new THREE.DirectionalLight('#9fb4ff', 0.0);
 scene.add(hemi, sun, sun.target, nightFill, nightFill.target);
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.MeshStandardMaterial({ color: '#cdd3c4', roughness: 1 }));
+const groundMat = new THREE.MeshStandardMaterial({ color: '#cdd3c4', roughness: 1 });
+const shadowMat = new THREE.ShadowMaterial({ opacity: 0.35 });
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), groundMat);
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
 scene.add(ground);
 
-let current = { root: null, labels: null, info: null, pts: [] };
+let current = { root: null, labels: null, info: null, pts: [], origin: null };
 
 function resize() {
+  layoutPhoto();
+  controls.enabled = !photoOn();
   const w = canvasWrap.clientWidth, h = canvasWrap.clientHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h; camera.updateProjectionMatrix();
+  if (photoOn()) updatePhotoCam();
 }
 window.addEventListener('resize', resize);
 
 function applyLighting() {
   const n = state.night;
-  scene.background = n ? SKY_NIGHT : SKY_DAY;
-  scene.fog = new THREE.Fog(n ? '#1a2236' : '#e2e9ee', 200, 600);
+  const ph = photoOn();
+  scene.background = ph ? null : n ? SKY_NIGHT : SKY_DAY;
+  scene.fog = ph ? null : new THREE.Fog(n ? '#1a2236' : '#e2e9ee', 200, 600);
+  // 写真合成中は地面を「影だけ映る」素材にする
+  ground.material = ph ? shadowMat : groundMat;
+  shadowMat.opacity = state.photo.shadow;
+  renderer.toneMappingExposure = ph ? state.photo.exposure : 1.0;
+  if (ph && current.info) {
+    const az = (state.photo.sunAz * Math.PI) / 180;
+    sun.position.set(Math.sin(az) * 80, 70, -Math.cos(az) * 80);
+  } else sun.position.set(-40, 70, 30);
   hemi.intensity = n ? 0.12 : 1.0;
   sun.intensity = n ? 0.0 : 2.4;
   sun.castShadow = !n;
   scene.environmentIntensity = n ? 0.08 : 0.35;
-  ground.material.color.set(n ? '#3a3f46' : '#cdd3c4');
+  groundMat.color.set(n ? '#3a3f46' : '#cdd3c4');
   if (current.root) {
     // 正面から弱い夜の補助光
     if (current.info) {
@@ -141,7 +160,8 @@ function getPts() {
   if (s.mode === 'rect') return { pts: rectLocal(+s.rectW || 10, +s.rectD || 10), err: '' };
   const ll = parseCoords(s.coordsText);
   if (ll.length < 3) return { pts: [], err: '座標を3点以上入れてください（例：35.685, 139.700 を1行ずつ）' };
-  return { pts: toLocal(ll).pts, err: '' };
+  const { pts, origin } = toLocal(ll);
+  return { pts, origin, err: '' };
 }
 
 function design() {
@@ -153,23 +173,23 @@ function design() {
 }
 
 function rebuild(resetCam = false, markDirty = true) {
-  const { pts, err } = getPts();
+  const { pts, err, origin = null } = getPts();
   $('err').textContent = err;
   if (current.root) { scene.remove(current.root); dispose(current.root); }
   if (current.labels) { scene.remove(current.labels); dispose(current.labels); }
-  current = { root: null, labels: null, info: null, pts };
+  current = { root: null, labels: null, info: null, pts, origin };
   if (markDirty && shared.id) { shared.dirty = true; renderShareStatus(); }
-  if (!pts.length) { renderInfo(); return; }
+  if (!pts.length) { renderInfo(); rebuildMaskMesh(); if (photoOn()) updatePhotoCam(); return; }
 
   const es = edgeList(pts);
   if (state.site.frontEdge < 0 || state.site.frontEdge >= es.length) {
     state.site.frontEdge = es.reduce((b, e, i) => (e.len > es[b].len ? i : b), 0);
   }
-  const { root, info } = buildStore(pts, state.site, design());
+  const { root, info } = buildStore(pts, state.site, design(), { photo: photoOn() && !state.photo.exterior, skin: isArrange() });
   current.root = root; current.info = info;
   scene.add(root);
   current.labels = edgeLabels(pts, state.site.frontEdge, info.H);
-  current.labels.visible = state.showLabels;
+  current.labels.visible = state.showLabels && !photoOn();
   scene.add(current.labels);
 
   const R = Math.max(...pts.map(p => Math.hypot(p.x, p.n))) + 30;
@@ -180,7 +200,9 @@ function rebuild(resetCam = false, markDirty = true) {
   renderFrontOptions(es);
   renderInfo();
   applyLighting();
-  if (resetCam) setView('front');
+  rebuildMaskMesh();
+  if (photoOn()) updatePhotoCam(); // 背景（塗り直し）も更新される
+  else if (resetCam) setView('front');
   save();
 }
 
@@ -236,8 +258,8 @@ function renderView(kind, W, H) {
 
 function animate() {
   requestAnimationFrame(animate);
-  controls.update();
-  renderer.render(scene, camera);
+  if (photoOn()) renderer.render(scene, photoCam);
+  else { controls.update(); renderer.render(scene, camera); }
 }
 
 // ---------- UI 共通 ----------
@@ -432,7 +454,7 @@ function projectData() {
   const used = [...new Set(Object.values(state.mix))];
   return {
     kind: 'dospara-site', version: 2, id: shared.id || undefined,
-    site: state.site, mix: state.mix,
+    site: state.site, mix: state.mix, photo: state.photo,
     templatesUsed: templates.filter(t => used.includes(t.id)),
     updatedAt: new Date().toISOString(), updatedBy: ghCfg.user || '',
   };
@@ -441,6 +463,9 @@ function openProjectData(j) {
   if (j.kind !== 'dospara-site') throw new Error('物件データではありません');
   state.site = { ...newSite(), ...j.site };
   state.mix = { ...state.mix, ...j.mix };
+  const dp = { enabled: false, url: '', lat: null, lng: null, heading: 0, pitch: 0, fov: 90, camH: 2.5, fwd: 0, side: 0, crop: { top: 0, bottom: 0, left: 0, right: 0 }, exterior: false, shadow: 0.35, sunAz: 200, exposure: 1.0, mode: 'arrange', paint: 0.85, bright: 1.45, contrast: 0.85, roofExtra: 0 };
+  state.photo = { ...dp, ...(j.photo || {}), crop: { ...dp.crop, ...((j.photo || {}).crop || {}) } };
+  photo.img = null; photo.cropped = null; photo.dataUrl = '';
   // 同梱のお手本のうち、手元に無いものは追加
   (j.templatesUsed || []).forEach(t => { if (!templates.find(x => x.id === t.id)) templates.push(t); });
   refreshForm();
@@ -542,9 +567,22 @@ async function saveShared() {
         } else throw new Error('保存をやめました');
       } else throw e;
     }
+    // 写真・前景マスク
+    if (photo.cropped && (photo.changed || photo.maskChanged || isNew)) {
+      const jp = `${PROJECT_DIR}/${shared.id}-photo.jpg`, mp = `${PROJECT_DIR}/${shared.id}-mask.png`;
+      if (photo.changed || isNew) {
+        const im = document.createElement('canvas'); im.width = photo.img.width; im.height = photo.img.height;
+        im.getContext('2d').drawImage(photo.img, 0, 0);
+        const cur = await gh.getFile(ghCfg, jp);
+        await gh.putFile(ghCfg, jp, im.toDataURL('image/jpeg', 0.9).split(',')[1], cur?.sha, `写真を更新：${state.site.name}`);
+      }
+      const curm = await gh.getFile(ghCfg, mp);
+      await gh.putFile(ghCfg, mp, photo.mask.toDataURL('image/png').split(',')[1], curm?.sha, `前景マスクを更新：${state.site.name}`);
+      photo.changed = false; photo.maskChanged = false;
+    }
     // サムネイル
     try {
-      const png = renderView('front', 480, 300).toDataURL('image/png').split(',')[1];
+      const png = (photoOn() ? compositeCanvas(480) : renderView('front', 480, 300)).toDataURL('image/png').split(',')[1];
       const tpath = `${PROJECT_DIR}/${shared.id}.png`;
       const cur = await gh.getFile(ghCfg, tpath);
       shared.thumbSha = await gh.putFile(ghCfg, tpath, png, cur?.sha, `サムネイル更新：${state.site.name}`);
@@ -562,6 +600,14 @@ async function openShared(id) {
     if (!f) throw new Error('物件が見つかりません（削除された可能性があります）');
     openProjectData(f.data);
     shared = { id, sha: f.sha, thumbSha: null, dirty: false };
+    const ph = await gh.getFile(ghCfg, `${PROJECT_DIR}/${id}-photo.jpg`).catch(() => null);
+    if (ph) {
+      const mk = await gh.getFile(ghCfg, `${PROJECT_DIR}/${id}-mask.png`).catch(() => null);
+      const en = state.photo.enabled;
+      await setPhoto(`data:image/jpeg;base64,${ph.b64.replace(/\s/g, '')}`, { maskUrl: mk ? `data:image/png;base64,${mk.b64.replace(/\s/g, '')}` : null, markChanged: false });
+      state.photo.enabled = en; refreshPhotoForm(); rebuild(false, false); resize();
+      idbSet('photo', photo.dataUrl); saveMaskLocal();
+    } else { idbSet('photo', null); state.photo.enabled = false; refreshPhotoForm(); resize(); }
     history.replaceState(null, '', `?p=${id}`);
     save(); renderShareStatus();
     toast(`「${state.site.name}」を開きました`);
@@ -575,7 +621,7 @@ async function openList() {
   try {
     const files = await gh.listDir(ghCfg, PROJECT_DIR);
     const jsons = files.filter(f => f.name.endsWith('.json'));
-    const pngs = new Map(files.filter(f => f.name.endsWith('.png')).map(f => [f.name.replace(/\.png$/, ''), f]));
+    const pngs = new Map(files.filter(f => f.name.endsWith('.png') && !f.name.endsWith('-mask.png')).map(f => [f.name.replace(/\.png$/, ''), f]));
     if (!jsons.length) { box.innerHTML = '<p class="hint">共有の物件はまだありません。今の物件を「共有に保存」すると、ここに並びます。</p>'; return; }
     const items = await Promise.all(jsons.map(async f => {
       const id = f.name.replace(/\.json$/, '');
@@ -618,8 +664,10 @@ async function deleteShared(it) {
   if (!confirm(`「${name}」を共有から削除しますか？\n（GitHub の履歴からは復元できます）`)) return;
   return busy('削除中…', async () => {
     await gh.deleteFile(ghCfg, `${PROJECT_DIR}/${it.id}.json`, it.sha, `物件を削除：${name}${ghCfg.user ? ' by ' + ghCfg.user : ''}`);
-    const t = await gh.getFile(ghCfg, `${PROJECT_DIR}/${it.id}.png`);
-    if (t) await gh.deleteFile(ghCfg, `${PROJECT_DIR}/${it.id}.png`, t.sha, `サムネイル削除：${name}`);
+    for (const suf of ['.png', '-photo.jpg', '-mask.png']) {
+      const t = await gh.getFile(ghCfg, `${PROJECT_DIR}/${it.id}${suf}`);
+      if (t) await gh.deleteFile(ghCfg, `${PROJECT_DIR}/${it.id}${suf}`, t.sha, `関連ファイル削除：${name}`);
+    }
     if (shared.id === it.id) { shared = { id: null, sha: null, thumbSha: null, dirty: false }; history.replaceState(null, '', location.pathname); renderShareStatus(); }
     toast(`「${name}」を削除しました`);
   });
@@ -631,6 +679,9 @@ function confirmLeave() {
 function newProject() {
   if (!confirmLeave()) return;
   state.site = { ...newSite(), name: '新しい物件', coordsText: '' };
+  state.photo = { ...state.photo, enabled: false, url: '', lat: null, lng: null, fwd: 0, side: 0 };
+  photo.img = null; photo.cropped = null; photo.dataUrl = ''; idbSet('photo', null); idbSet('mask', null);
+  refreshPhotoForm(); resize();
   shared = { id: null, sha: null, thumbSha: null, dirty: false };
   history.replaceState(null, '', location.pathname);
   refreshForm(); rebuild(true, false); renderShareStatus();
@@ -708,14 +759,568 @@ function exportGLB() {
   }, err => toast('GLB出力に失敗しました：' + err, 'err'), { binary: true });
 }
 
+// ---------- 写真合成（ストリートビュー） ----------
+const photoCam = new THREE.PerspectiveCamera(50, 16 / 9, 0.3, 3000);
+photoCam.rotation.order = 'YXZ';
+// 写真本体（元画像・トリミング後・前景マスク）
+const photo = { img: null, dataUrl: '', cropped: null, mask: null, tint: null, changed: false, maskChanged: false };
+let brushMode = 'off'; // off / paint / erase
+let brushSize = 40;
+const photoOn = () => !!(state.photo.enabled && photo.cropped);
+
+// IndexedDB（写真は大きいのでブラウザのDBに保存）
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('dospara-store-designer', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function idbSet(k, v) { try { const db = await idb(); db.transaction('kv', 'readwrite').objectStore('kv').put(v, k); } catch (e) { /* 使えない環境 */ } }
+async function idbGet(k) {
+  try { const db = await idb(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch (e) { return null; }
+}
+
+function loadImage(src) {
+  return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('画像を読み込めませんでした')); im.src = src; });
+}
+
+/** 写真をセット（keepMask=true なら同じ大きさのマスクを引き継ぐ） */
+async function setPhoto(dataUrl, { maskUrl = null, markChanged = true } = {}) {
+  photo.img = await loadImage(dataUrl);
+  photo.dataUrl = dataUrl;
+  photo.changed = markChanged;
+  applyCrop(false);
+  if (maskUrl) {
+    const m = await loadImage(maskUrl).catch(() => null);
+    if (m && m.width === photo.mask.width && m.height === photo.mask.height) photo.mask.getContext('2d').drawImage(m, 0, 0);
+  }
+  drawFg();
+  if (markChanged) { idbSet('photo', dataUrl); idbSet('mask', null); }
+  state.photo.enabled = true;
+  refreshPhotoForm();
+  rebuild(false, markChanged);
+  resize();
+}
+
+/** トリミングを反映（マスクは作り直し） */
+function applyCrop(resetMask = true) {
+  if (!photo.img) return;
+  const c = state.photo.crop, W = photo.img.width, H = photo.img.height;
+  const l = Math.min(W - 10, Math.max(0, c.left | 0)), r = Math.min(W - l - 10, Math.max(0, c.right | 0));
+  const t = Math.min(H - 10, Math.max(0, c.top | 0)), b = Math.min(H - t - 10, Math.max(0, c.bottom | 0));
+  const w = W - l - r, h = H - t - b;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  cv.getContext('2d').drawImage(photo.img, l, t, w, h, 0, 0, w, h);
+  photo.cropped = cv;
+  const old = photo.mask;
+  photo.mask = document.createElement('canvas'); photo.mask.width = w; photo.mask.height = h;
+  if (old && !resetMask && old.width === w && old.height === h) photo.mask.getContext('2d').drawImage(old, 0, 0);
+  const bg = $('photoBg'); bg.width = w; bg.height = h; bg.getContext('2d').drawImage(cv, 0, 0);
+  schedulePhotoBg();
+  const fg = $('fgCanvas'); fg.width = w; fg.height = h;
+  drawFg();
+}
+
+/** 前景（マスクで塗った部分だけ写真を建物の手前に出す） */
+function drawFg() {
+  const fg = $('fgCanvas');
+  if (!photo.cropped) return;
+  const ctx = fg.getContext('2d');
+  ctx.clearRect(0, 0, fg.width, fg.height);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.drawImage(photo.cropped, 0, 0);
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.drawImage(photo.mask, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  if (brushMode !== 'off') {
+    // 塗った範囲を赤く表示
+    if (!photo.tint || photo.tint.width !== fg.width) { photo.tint = document.createElement('canvas'); photo.tint.width = fg.width; photo.tint.height = fg.height; }
+    const t = photo.tint.getContext('2d');
+    t.clearRect(0, 0, fg.width, fg.height);
+    t.drawImage(photo.mask, 0, 0);
+    t.globalCompositeOperation = 'source-in'; t.fillStyle = '#ff2a55'; t.fillRect(0, 0, fg.width, fg.height);
+    t.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 0.4; ctx.drawImage(photo.tint, 0, 0); ctx.globalAlpha = 1;
+  }
+}
+
+/** 写真の縦横比に合わせて表示枠を決める */
+function layoutPhoto() {
+  const main = document.querySelector('main');
+  const els = [canvasWrap, $('photoBg'), $('fgCanvas')];
+  const on = photoOn();
+  $('photoBg').hidden = !on; $('fgCanvas').hidden = !on;
+  document.body.classList.toggle('photo-mode', on);
+  if (!on) { canvasWrap.style.cssText = ''; return; }
+  const W = main.clientWidth, H = main.clientHeight - 0;
+  const a = photo.cropped.width / photo.cropped.height;
+  let w = W, h = W / a;
+  if (h > H) { h = H; w = H * a; }
+  const css = `position:absolute;left:${(W - w) / 2}px;top:${(H - h) / 2}px;width:${w}px;height:${h}px;inset:auto;`;
+  els.forEach(e => { e.style.cssText = css; });
+  $('fgCanvas').style.pointerEvents = brushMode === 'off' ? 'none' : 'auto';
+  $('fgCanvas').style.cursor = brushMode === 'off' ? '' : 'crosshair';
+}
+
+/** カメラ位置・向き（URLの値＋微調整） */
+function updatePhotoCam(cam = photoCam, aspect = null, refreshBg = true) {
+  const p = state.photo;
+  const info = current.info;
+  const asp = aspect || (photo.cropped ? photo.cropped.width / photo.cropped.height : 16 / 9);
+  let base;
+  if (p.lat != null && p.lng != null) {
+    const q = current.origin ? project(p.lat, p.lng, current.origin) : { x: 0, n: 0 };
+    base = new THREE.Vector3(q.x, 0, -q.n);
+  } else if (info) {
+    // 座標がない時は正面の25m先から
+    base = info.frontMid.clone().add(info.nrm.clone().multiplyScalar(25));
+  } else base = new THREE.Vector3(0, 0, 25);
+  const h = (p.heading * Math.PI) / 180;
+  const fwd = new THREE.Vector3(Math.sin(h), 0, -Math.cos(h));
+  const right = new THREE.Vector3(Math.cos(h), 0, Math.sin(h));
+  cam.position.copy(base).addScaledVector(fwd, +p.fwd || 0).addScaledVector(right, +p.side || 0).setY(+p.camH || 2.5);
+  cam.rotation.set((p.pitch * Math.PI) / 180, -h, 0, 'YXZ');
+  // URL の「…y」は縦方向の画角
+  cam.fov = Math.min(150, Math.max(5, +p.fov || 90));
+  cam.aspect = asp;
+  cam.updateProjectionMatrix();
+  if (refreshBg && cam === photoCam) schedulePhotoBg();
+}
+
+const PHOTO_SLIDERS = [
+  ['heading', '方位', 0, 360, 0.1, '°'], ['pitch', '上下の傾き', -30, 30, 0.1, '°'], ['fov', '画角（縦）', 15, 120, 0.1, '°'],
+  ['camH', 'カメラ高さ', 0.5, 15, 0.05, 'm'], ['fwd', '前後に移動', -40, 40, 0.1, 'm'], ['side', '左右に移動', -40, 40, 0.1, 'm'],
+  ['paint', '外壁の塗り', 0, 1, 0.01, ''], ['bright', '塗りの明るさ', 0.6, 2.2, 0.01, ''], ['contrast', '凹凸の強さ', 0.3, 1.5, 0.01, ''],
+  ['roofExtra', '塗る高さ＋', -6, 6, 0.1, 'm'],
+  ['sunAz', '太陽の向き', 0, 360, 1, '°'], ['shadow', '影の濃さ', 0, 0.8, 0.01, ''], ['exposure', '建物の明るさ', 0.4, 1.8, 0.01, ''],
+];
+
+function buildPhotoUI() {
+  const box = $('photoSliders');
+  box.innerHTML = '';
+  for (const [k, label, min, max, step, unit] of PHOTO_SLIDERS) {
+    const val = el('input', { type: 'number', min, max, step, className: 'num' });
+    const rng = el('input', { type: 'range', min, max, step });
+    const set = v => {
+      state.photo[k] = +v;
+      rng.value = v; val.value = v;
+      if (['sunAz', 'shadow', 'exposure'].includes(k)) applyLighting();
+      else if (k === 'roofExtra') { rebuildMaskMesh(); schedulePhotoBg(); }
+      else if (['paint', 'bright', 'contrast'].includes(k)) schedulePhotoBg();
+      else updatePhotoCam();
+      markPhotoDirty();
+    };
+    rng.addEventListener('input', () => set(rng.value));
+    val.addEventListener('input', () => set(val.value));
+    rng.dataset.key = k; val.dataset.key = k;
+    box.append(el('label', { className: 'slider' + (['paint', 'bright', 'contrast', 'roofExtra'].includes(k) ? ' arrange-only' : '') }, el('span', { textContent: label }), rng, el('span', { className: 'unitbox' }, val, unit)));
+  }
+}
+function refreshPhotoForm() {
+  const p = state.photo;
+  document.querySelectorAll('#photoSliders input').forEach(i => { i.value = p[i.dataset.key]; });
+  $('svUrl').value = p.url || '';
+  ['top', 'bottom', 'left', 'right'].forEach(k => { $('crop_' + k).value = p.crop[k] || 0; });
+  $('photoExterior').checked = !!p.exterior;
+  document.querySelectorAll('input[name=photoMode]').forEach(r => { r.checked = r.value === (p.mode || 'arrange'); });
+  document.querySelectorAll('.arrange-only').forEach(e => { e.style.display = (p.mode || 'arrange') === 'arrange' ? '' : 'none'; });
+  $('photoToggle').textContent = p.enabled && photo.cropped ? '写真合成：ON（クリックで3D表示に戻る）' : '写真合成：OFF（クリックで写真に重ねる）';
+  $('photoToggle').classList.toggle('primary', p.enabled && !!photo.cropped);
+  $('photoInfo').textContent = photo.cropped
+    ? `写真 ${photo.cropped.width}×${photo.cropped.height}px ／ カメラ ${p.lat != null ? `${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}` : '位置未設定（URLを貼ると自動）'}`
+    : '写真がまだありません';
+  ['paint', 'erase', 'off'].forEach(m => $('brush_' + m).classList.toggle('primary', brushMode === m));
+}
+function markPhotoDirty() { if (shared.id) { shared.dirty = true; renderShareStatus(); } save(); }
+
+function bindPhoto() {
+  buildPhotoUI();
+  $('photoFile').addEventListener('change', e => {
+    const f = e.target.files[0]; if (!f) return;
+    const r = new FileReader(); r.onload = () => setPhoto(r.result).catch(err => toast(err.message, 'err')); r.readAsDataURL(f);
+    e.target.value = '';
+  });
+  // Ctrl+V で画像を貼り付け
+  window.addEventListener('paste', e => {
+    if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && document.activeElement.id !== 'svUrl') return;
+    const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+    if (!item) return;
+    e.preventDefault();
+    const r = new FileReader(); r.onload = () => setPhoto(r.result).then(() => toast('写真を貼り付けました')).catch(err => toast(err.message, 'err'));
+    r.readAsDataURL(item.getAsFile());
+  });
+  $('svUrl').addEventListener('input', e => {
+    const v = parseStreetViewUrl(e.target.value);
+    state.photo.url = e.target.value.trim();
+    if (!v) { $('svMsg').textContent = state.photo.url ? 'URLからカメラ位置を読み取れません（@緯度,経度,…h,…t の形式）' : ''; return; }
+    Object.assign(state.photo, { lat: v.lat, lng: v.lng, heading: v.heading, pitch: v.pitch, fov: v.fov, fwd: 0, side: 0 });
+    $('svMsg').textContent = `読み取りOK：方位 ${v.heading.toFixed(1)}° ／ 傾き ${v.pitch.toFixed(1)}° ／ 画角 ${v.fov}°`;
+    refreshPhotoForm(); updatePhotoCam(); markPhotoDirty();
+  });
+  ['top', 'bottom', 'left', 'right'].forEach(k => $('crop_' + k).addEventListener('change', e => {
+    state.photo.crop[k] = Math.max(0, +e.target.value || 0);
+    applyCrop(true); photo.maskChanged = true; resize(); markPhotoDirty();
+  }));
+  $('cropAuto').addEventListener('click', () => {
+    if (!photo.img) return;
+    const c = autoCrop(photo.img);
+    state.photo.crop = c; refreshPhotoForm(); applyCrop(true); resize(); markPhotoDirty();
+    toast(`ブラウザの枠を切り取りました（上 ${c.top}px）`);
+  });
+  $('photoToggle').addEventListener('click', () => {
+    if (!photo.cropped) { toast('先に写真を読み込んでください（ファイル選択 または Ctrl+V）', 'err'); return; }
+    state.photo.enabled = !state.photo.enabled;
+    if (!state.photo.enabled) setBrush('off');
+    refreshPhotoForm(); rebuild(!state.photo.enabled, false); resize();
+  });
+  $('photoExterior').addEventListener('change', e => { state.photo.exterior = e.target.checked; rebuild(false); });
+  document.querySelectorAll('input[name=photoMode]').forEach(r => r.addEventListener('change', () => {
+    state.photo.mode = r.value; refreshPhotoForm(); rebuild(false); schedulePhotoBg();
+  }));
+  $('findBtn').addEventListener('click', () => findBuilding().catch(() => {}));
+  $('pickBtn').addEventListener('click', startPicking);
+  $('photoExport').addEventListener('click', exportComposite);
+  ['paint', 'erase', 'off'].forEach(m => $('brush_' + m).addEventListener('click', () => setBrush(m)));
+  $('brushSize').addEventListener('input', e => { brushSize = +e.target.value; });
+  $('brushClear').addEventListener('click', () => {
+    if (!photo.mask || !confirm('前景の塗りをすべて消しますか？')) return;
+    photo.mask.getContext('2d').clearRect(0, 0, photo.mask.width, photo.mask.height);
+    photo.maskChanged = true; drawFg(); saveMaskLocal(); markPhotoDirty();
+  });
+
+  // 前景ブラシ
+  const fg = $('fgCanvas');
+  let drawing = false, last = null;
+  const pos = e => { const r = fg.getBoundingClientRect(); return { x: (e.clientX - r.left) * (fg.width / r.width), y: (e.clientY - r.top) * (fg.height / r.height), k: fg.width / r.width }; };
+  const stroke = (a, b) => {
+    const c = photo.mask.getContext('2d');
+    c.globalCompositeOperation = brushMode === 'erase' ? 'destination-out' : 'source-over';
+    c.strokeStyle = '#fff'; c.lineCap = 'round'; c.lineJoin = 'round'; c.lineWidth = brushSize * b.k;
+    c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x + 0.01, b.y); c.stroke();
+    c.globalCompositeOperation = 'source-over';
+  };
+  fg.addEventListener('pointerdown', e => { if (brushMode === 'off') return; drawing = true; fg.setPointerCapture(e.pointerId); last = pos(e); stroke(last, last); drawFg(); });
+  fg.addEventListener('pointermove', e => { if (!drawing) return; const p = pos(e); stroke(last, p); last = p; drawFg(); });
+  const end = () => { if (!drawing) return; drawing = false; photo.maskChanged = true; saveMaskLocal(); markPhotoDirty(); };
+  fg.addEventListener('pointerup', end); fg.addEventListener('pointercancel', end);
+
+  // 3D画面のドラッグで向きを合わせる（Shift+ドラッグで前後左右に移動）、ホイールで画角
+  const cv = renderer.domElement;
+  let drag = null;
+  cv.addEventListener('pointerdown', e => { if (!photoOn()) return; if (handlePick(e)) return; drag = { x: e.clientX, y: e.clientY, shift: e.shiftKey }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', e => {
+    if (!drag || !photoOn()) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+    const p = state.photo, w = cv.clientWidth;
+    if (drag.shift) { p.side = +(p.side - dx * 0.05).toFixed(2); p.fwd = +(p.fwd + dy * 0.05).toFixed(2); }
+    else {
+      const hf = 2 * Math.atan(Math.tan((photoCam.fov * Math.PI) / 360) * photoCam.aspect) * 180 / Math.PI;
+      p.heading = +(((p.heading - dx * (hf / w)) % 360 + 360) % 360).toFixed(2);
+      p.pitch = +Math.max(-30, Math.min(30, p.pitch + dy * (photoCam.fov / cv.clientHeight))).toFixed(2);
+    }
+    refreshPhotoForm(); updatePhotoCam();
+  });
+  cv.addEventListener('pointerup', () => { if (drag) { drag = null; markPhotoDirty(); } });
+  cv.addEventListener('wheel', e => {
+    if (!photoOn()) return;
+    e.preventDefault();
+    state.photo.fov = +Math.max(20, Math.min(120, state.photo.fov * (e.deltaY > 0 ? 1.02 : 0.98))).toFixed(2);
+    refreshPhotoForm(); updatePhotoCam(); markPhotoDirty();
+  }, { passive: false });
+  controls.addEventListener('start', () => { if (photoOn()) controls.enabled = false; });
+}
+
+function setBrush(m) {
+  brushMode = m;
+  controls.enabled = !photoOn();
+  refreshPhotoForm(); drawFg(); layoutPhoto();
+}
+function saveMaskLocal() { if (photo.mask) idbSet('mask', photo.mask.toDataURL('image/png')); }
+
+/** スクショのブラウザ枠（上部のタブ・ブックマークバー）を自動で切る */
+function autoCrop(img) {
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0);
+  const d = ctx.getImageData(0, 0, img.width, Math.min(img.height, 260)).data;
+  // 横一列がほぼ同じ明るい色の行（ブラウザのUI）が続く範囲を上から探す
+  let top = 0;
+  for (let y = 0; y < Math.min(img.height, 260); y++) {
+    let sum = 0, sum2 = 0, n = 0;
+    for (let x = 0; x < img.width; x += 7) {
+      const i = (y * img.width + x) * 4; const v = (d[i] + d[i + 1] + d[i + 2]) / 3; sum += v; sum2 += v * v; n++;
+    }
+    const mean = sum / n, varc = sum2 / n - mean * mean;
+    if (mean > 200 && varc < 1600) top = y + 1;
+  }
+  return { top: top > 20 ? top + 2 : 0, bottom: 0, left: 0, right: 0 };
+}
+
+/** 合成画像（写真＋建物＋前景）を写真の解像度で書き出す */
+function compositeCanvas(maxW = null) {
+  const W0 = photo.cropped.width, H0 = photo.cropped.height;
+  const s = maxW ? Math.min(1, maxW / W0) : 1;
+  const W = Math.round(W0 * s), H = Math.round(H0 * s);
+  const cam = photoCam.clone(); updatePhotoCam(cam, W / H, false);
+  const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
+  r.setSize(W, H); r.setClearColor(0x000000, 0);
+  r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+  r.toneMapping = renderer.toneMapping; r.toneMappingExposure = renderer.toneMappingExposure;
+  r.render(scene, cam);
+  const out = document.createElement('canvas'); out.width = W; out.height = H;
+  const c = out.getContext('2d');
+  c.drawImage(renderBase(W, H, cam), 0, 0);
+  c.drawImage(r.domElement, 0, 0);
+  // 前景（マスク部分の写真）を上に重ねる
+  const fg = document.createElement('canvas'); fg.width = W; fg.height = H;
+  const f = fg.getContext('2d');
+  f.drawImage(photo.cropped, 0, 0, W, H); f.globalCompositeOperation = 'destination-in'; f.drawImage(photo.mask, 0, 0, W, H);
+  c.drawImage(fg, 0, 0);
+  r.dispose(); r.forceContextLoss();
+  return out;
+}
+function exportComposite() {
+  if (!photoOn()) { toast('写真合成をONにしてください', 'err'); return; }
+  const out = compositeCanvas();
+  const c = out.getContext('2d');
+  const fs = Math.max(14, Math.round(out.width / 90));
+  c.font = `700 ${fs}px ${FONT}`; c.textBaseline = 'bottom';
+  const label = `${state.site.name}　出店イメージ（合成）`;
+  const w = c.measureText(label).width;
+  c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(0, out.height - fs * 2, w + fs * 1.6, fs * 2);
+  c.fillStyle = '#fff'; c.fillText(label, fs * 0.8, out.height - fs * 0.5);
+  c.font = `400 ${Math.round(fs * 0.75)}px ${FONT}`; c.textAlign = 'right'; c.fillStyle = 'rgba(255,255,255,0.9)';
+  c.fillText('背景：Google ストリートビュー　※建物はイメージ', out.width - fs * 0.6, out.height - fs * 0.4);
+  download(out.toDataURL('image/jpeg', 0.92), fname('jpg').replace('.jpg', '_合成.jpg'));
+}
+
+async function restorePhotoLocal() {
+  const d = await idbGet('photo');
+  if (!d) { refreshPhotoForm(); return; }
+  const m = await idbGet('mask');
+  await setPhoto(d, { maskUrl: m, markChanged: false }).catch(() => {});
+  resize();
+}
+
+
+// ---------- 外観アレンジ：写真の壁を塗り直す ----------
+const maskScene = new THREE.Scene();
+let maskMesh = null;
+let maskRenderer = null;
+function rebuildMaskMesh() {
+  if (maskMesh) { maskScene.remove(maskMesh); maskMesh.geometry.dispose(); maskMesh = null; }
+  if (!current.info || !current.pts.length) return;
+  const shape = new THREE.Shape(current.pts.map(p => new THREE.Vector2(p.x, p.n)));
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: current.info.H + (+state.photo.roofExtra || 0), bevelEnabled: false });
+  geo.rotateX(-Math.PI / 2);
+  maskMesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  maskScene.add(maskMesh);
+}
+const isArrange = () => photoOn() && state.photo.mode === 'arrange';
+
+/** 写真（＋外観アレンジなら壁を塗り直したもの）を W×H で作る */
+function renderBase(W, H, cam) {
+  const out = document.createElement('canvas'); out.width = W; out.height = H;
+  const c = out.getContext('2d');
+  c.drawImage(photo.cropped, 0, 0, W, H);
+  if (!isArrange() || !maskMesh || !(state.photo.paint > 0)) return out;
+  if (!maskRenderer) { maskRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); maskRenderer.setClearColor(0x000000, 0); }
+  maskRenderer.setSize(W, H, false);
+  maskRenderer.render(maskScene, cam);
+  // 壁の色に塗り直した写真（窓や凹凸の明暗は残す）
+  const t = document.createElement('canvas'); t.width = W; t.height = H;
+  const tc = t.getContext('2d');
+  tc.filter = `grayscale(1) brightness(${state.photo.bright}) contrast(${state.photo.contrast})`;
+  tc.drawImage(photo.cropped, 0, 0, W, H);
+  tc.filter = 'none';
+  tc.globalCompositeOperation = 'multiply';
+  tc.fillStyle = design().wall.color || '#ffffff'; tc.fillRect(0, 0, W, H);
+  tc.globalCompositeOperation = 'destination-in';
+  tc.filter = `blur(${Math.max(0.5, W / 1600)}px)`;
+  tc.drawImage(maskRenderer.domElement, 0, 0, W, H);
+  tc.filter = 'none';
+  c.globalAlpha = state.photo.paint;
+  c.drawImage(t, 0, 0);
+  c.globalAlpha = 1;
+  return out;
+}
+
+let bgQueued = false;
+function schedulePhotoBg() {
+  if (bgQueued || !photo.cropped) return;
+  bgQueued = true;
+  requestAnimationFrame(() => {
+    bgQueued = false;
+    if (!photo.cropped) return;
+    const bg = $('photoBg');
+    // 画面表示は表示サイズに合わせて軽くする
+    const scale = Math.min(1, (bg.clientWidth * Math.min(2, devicePixelRatio || 1)) / photo.cropped.width) || 1;
+    const W = Math.max(64, Math.round(photo.cropped.width * scale)), H = Math.max(36, Math.round(photo.cropped.height * scale));
+    const cam = photoCam.clone(); updatePhotoCam(cam, W / H, false);
+    const base = renderBase(W, H, cam);
+    bg.width = W; bg.height = H; bg.getContext('2d').drawImage(base, 0, 0);
+  });
+}
+
+// ---------- 建物の形を自動で探す（OpenStreetMap） ----------
+let candidates = []; // {id, ll:[{lat,lng}], tags}
+let candGroup = null;
+let picking = false;
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+
+async function fetchBuildings(lat, lng, r = 150) {
+  const q = `[out:json][timeout:25];(way["building"](around:${r},${lat},${lng});relation["building"](around:${r},${lat},${lng}););out geom;`;
+  let lastErr;
+  for (const url of OVERPASS) {
+    try {
+      const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const j = await res.json();
+      return (j.elements || []).map(e => {
+        let geom = e.geometry;
+        if (!geom && e.members) geom = (e.members.find(m => m.role === 'outer' && m.geometry) || {}).geometry;
+        if (!geom || geom.length < 4) return null;
+        const ll = geom.map(g => ({ lat: g.lat, lng: g.lon }));
+        if (Math.abs(ll[0].lat - ll[ll.length - 1].lat) < 1e-9 && Math.abs(ll[0].lng - ll[ll.length - 1].lng) < 1e-9) ll.pop();
+        return { id: `${e.type}/${e.id}`, ll, tags: e.tags || {} };
+      }).filter(Boolean);
+    } catch (e) { lastErr = e; }
+  }
+  throw new Error('建物データを取得できませんでした（' + (lastErr?.message || '通信エラー') + '）');
+}
+
+/** カメラから見て正面にある建物を選ぶ */
+function pickByView(cands) {
+  const p = state.photo, cam = { lat: p.lat, lng: p.lng };
+  const h = (p.heading * Math.PI) / 180;
+  const dir = { x: Math.sin(h), n: Math.cos(h) };
+  let best = null;
+  for (const c of cands) {
+    const pts = c.ll.map(q => project(q.lat, q.lng, cam));
+    // 視線（画面中央）との交点までの距離
+    let hit = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      const ex = b.x - a.x, en = b.n - a.n;
+      const den = dir.x * en - dir.n * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = (a.x * en - a.n * ex) / den, u = (a.x * dir.n - a.n * dir.x) / den;
+      if (t > 0 && u >= 0 && u <= 1) hit = Math.min(hit, t);
+    }
+    const cx = pts.reduce((s, q) => s + q.x, 0) / pts.length, cn = pts.reduce((s, q) => s + q.n, 0) / pts.length;
+    const ang = Math.abs(Math.atan2(cx * dir.n - cn * dir.x, cx * dir.x + cn * dir.n));
+    const score = hit < Infinity ? hit : 1000 + ang * 200 + Math.hypot(cx, cn);
+    if (!best || score < best.score) best = { c, score };
+  }
+  return best?.c || null;
+}
+
+function applyCandidate(c) {
+  state.site.mode = 'coords';
+  state.site.coordsText = c.ll.map(q => `${q.lat.toFixed(7)}, ${q.lng.toFixed(7)}`).join('\n');
+  state.site.frontEdge = -1;
+  const lv = parseInt(c.tags['building:levels'], 10);
+  const ht = parseFloat(c.tags.height);
+  if (lv > 0) state.site.floors = lv;
+  if (ht > 0) state.site.floorHeight = +(ht / (state.site.floors || 1)).toFixed(2);
+  refreshForm();
+  rebuild(false);
+  // 正面はカメラに一番向いている辺
+  chooseFrontFacingCamera();
+  const info = `建物を選択：${c.tags.name || c.id}${lv > 0 ? `（${lv}階）` : '（階数不明→物件欄で調整）'}`;
+  $('findMsg').textContent = info;
+  toast(info);
+}
+
+function chooseFrontFacingCamera() {
+  if (!current.info || state.photo.lat == null) return;
+  const q = project(state.photo.lat, state.photo.lng, current.origin);
+  const cam = new THREE.Vector3(q.x, 0, -q.n);
+  let best = -1, bi = 0;
+  edgeList(current.pts).forEach((e, i) => {
+    const mid = new THREE.Vector3((e.p.x + e.q.x) / 2, 0, -(e.p.n + e.q.n) / 2);
+    const nrm = new THREE.Vector3(e.dn, 0, e.dx).normalize();
+    const to = cam.clone().sub(mid);
+    const dist = to.length(); to.normalize();
+    const facing = nrm.dot(to); // 1 に近いほどカメラを向いている
+    const score = facing * Math.min(1, e.len / 6) - dist * 0.001;
+    if (facing > 0 && score > best) { best = score; bi = i; }
+  });
+  state.site.frontEdge = bi;
+  rebuild(false);
+}
+
+async function findBuilding() {
+  const p = state.photo;
+  if (p.lat == null) { toast('先にストリートビューのURLを貼ってください', 'err'); return; }
+  await busy('周辺の建物を探しています…', async () => {
+    candidates = await fetchBuildings(p.lat, p.lng);
+    if (!candidates.length) throw new Error('周辺に建物データがありません。座標を手入力してください');
+    const c = pickByView(candidates);
+    if (c) applyCandidate(c);
+    showCandidates(true);
+    $('findMsg').textContent += ` ／ 周辺 ${candidates.length}棟。違う建物なら「写真で選び直す」`;
+  });
+}
+
+/** 候補の建物の輪郭を写真の上に表示 */
+function showCandidates(on) {
+  if (candGroup) { scene.remove(candGroup); candGroup.traverse(o => o.geometry?.dispose?.()); candGroup = null; }
+  if (!on || !candidates.length) return;
+  const origin = current.origin || { lat: state.photo.lat, lng: state.photo.lng };
+  candGroup = new THREE.Group();
+  const H0 = 8;
+  for (const c of candidates) {
+    const pts = c.ll.map(q => project(q.lat, q.lng, origin));
+    const pos = [];
+    pts.forEach((a, i) => {
+      const b = pts[(i + 1) % pts.length];
+      pos.push(a.x, 0.05, -a.n, b.x, 0.05, -b.n, a.x, H0, -a.n, b.x, H0, -b.n, a.x, 0.05, -a.n, a.x, H0, -a.n);
+    });
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    const line = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.85, depthTest: false }));
+    line.renderOrder = 20;
+    // クリック判定用（見えない立体）
+    const shape = new THREE.Shape(pts.map(q => new THREE.Vector2(q.x, q.n)));
+    const eg = new THREE.ExtrudeGeometry(shape, { depth: H0, bevelEnabled: false }); eg.rotateX(-Math.PI / 2);
+    const hitMesh = new THREE.Mesh(eg, new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }));
+    hitMesh.userData.cand = c;
+    candGroup.add(line, hitMesh);
+  }
+  scene.add(candGroup);
+  setTimeout(() => { if (!picking) showCandidates(false); }, 4000);
+}
+
+function startPicking() {
+  if (!candidates.length) { toast('先に「建物を自動で探す」を押してください', 'err'); return; }
+  picking = true;
+  showCandidates(true);
+  $('pickBtn').classList.add('primary');
+  toast('写真の中の建物をクリックしてください（水色の線が建物データ）');
+}
+function handlePick(e) {
+  if (!picking || !candGroup) return false;
+  const cv = renderer.domElement, r = cv.getBoundingClientRect();
+  const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, photoCam);
+  const hits = ray.intersectObjects(candGroup.children.filter(o => o.isMesh));
+  picking = false; $('pickBtn').classList.remove('primary');
+  if (!hits.length) { toast('建物が見つかりませんでした。もう一度「写真で選び直す」', 'err'); showCandidates(false); return true; }
+  applyCandidate(hits[0].object.userData.cand);
+  showCandidates(false);
+  return true;
+}
+
 // ---------- 起動 ----------
 load();
 refreshForm();
 bindSite();
+bindPhoto();
 resize();
 rebuild(true, false);
 renderShareStatus();
 animate();
+restorePhotoLocal();
 (async () => {
   if (!gh.isReady(ghCfg)) {
     if (new URLSearchParams(location.search).get('p')) toast('共有リンクの物件を開くには「接続設定」で共有リポジトリに接続してください', 'err');
@@ -725,4 +1330,4 @@ animate();
   const p = new URLSearchParams(location.search).get('p');
   if (p && p !== shared.id) await openShared(p).catch(() => {});
 })();
-window.__app = { state, templates: () => templates, setView, rebuild, exportSheet, applyLighting, gh, shared: () => shared };
+window.__app = { applyCandidate, pickByView, findBuilding, photo, setPhoto, updatePhotoCam, exportComposite, compositeCanvas, state, templates: () => templates, setView, rebuild, exportSheet, applyLighting, gh, shared: () => shared };

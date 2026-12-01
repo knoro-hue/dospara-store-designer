@@ -75,6 +75,19 @@
   #tmplMemo { font-size:11px; color:#444; background:#fff; border:1px solid var(--line); border-radius:6px; padding:6px 8px; margin-top:6px; line-height:1.6; }
   #tmplMemo:empty { display:none; }
   #tmplMsg, #tmplSource { font-size:12px; color:var(--sub); margin-top:4px; }
+  .slider { display:grid; grid-template-columns:84px 1fr 78px; align-items:center; gap:6px; margin:3px 0; }
+  .slider > span:first-child { color:var(--sub); font-size:12px; }
+  .slider input[type=range] { width:100%; }
+  .unitbox { display:flex; align-items:center; gap:2px; font-size:11px; color:var(--sub); }
+  .unitbox input.num { width:58px; padding:3px 4px; font-size:12px; }
+  .crop { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; }
+  .crop label { font-size:11px; color:var(--sub); display:flex; flex-direction:column; gap:2px; }
+  .crop input { padding:4px; }
+  .photo { background:#f3f7ef; }
+  #photoBg, #fgCanvas { position:absolute; }
+  body.photo-mode main { background:#0e1116; }
+  body.photo-mode .toolbar [data-view], body.photo-mode .toolbar label { display:none; }
+  .brushes { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:6px 0; }
 </style>
 </head>
 <body>
@@ -95,6 +108,46 @@
     </div>
     <div id="ghCurrent"></div>
     <button id="ghSettingsBtn" style="width:100%">接続設定</button>
+  </section>
+
+  <section class="photo">
+    <h2>ストリートビューの建物をドスパラ風に</h2>
+    <button id="photoToggle" style="width:100%">写真合成：OFF</button>
+    <div class="hint">① ストリートビューの画面をスクショ →「写真を選ぶ」か、この画面で <b>Ctrl+V</b><br>② そのときのURLを下に貼る（カメラ位置・向きを読み取り）<br>③「建物を自動で探す」→ 写真の建物の形を取得（違えば「写真で選び直す」）<br>④ 外壁の塗り直し・看板が建物に合わせて付きます。ずれはつまみか3D画面のドラッグで調整</div>
+    <div class="radios">
+      <label><input type="radio" name="photoMode" value="arrange"> 外観アレンジ（今の建物を活かす）</label>
+      <label><input type="radio" name="photoMode" value="rebuild"> 建て替え</label>
+    </div>
+    <div class="grid2">
+      <label class="file">写真を選ぶ<input id="photoFile" type="file" accept="image/*"></label>
+      <button id="photoExport" class="primary">合成画像を保存</button>
+    </div>
+    <label class="row" style="margin-top:6px"><span>ストリートビューURL</span><input id="svUrl" type="text" placeholder="https://www.google.com/maps/@34.63,133.90,3a,90y,323h,93t/..."></label>
+    <div id="svMsg" class="hint"></div>
+    <div class="grid2">
+      <button id="findBtn" class="primary">③ 建物を自動で探す</button>
+      <button id="pickBtn">写真で選び直す</button>
+    </div>
+    <div id="findMsg" class="hint"></div>
+    <div id="photoInfo" class="hint"></div>
+    <details>
+      <summary class="hint" style="cursor:pointer">写真のトリミング（ブラウザの枠を切る）</summary>
+      <div class="crop">
+        <label>上 px<input id="crop_top" type="number" min="0" step="1"></label>
+        <label>下 px<input id="crop_bottom" type="number" min="0" step="1"></label>
+        <label>左 px<input id="crop_left" type="number" min="0" step="1"></label>
+        <label>右 px<input id="crop_right" type="number" min="0" step="1"></label>
+      </div>
+      <button id="cropAuto" style="margin-top:6px;width:100%">ブラウザの枠を自動で切る</button>
+    </details>
+    <div id="photoSliders" style="margin-top:6px"></div>
+    <label style="display:flex;gap:6px;align-items:center;margin:6px 0"><input id="photoExterior" type="checkbox"> 駐車場・道路も描く（ふだんは写真のまま）</label>
+    <div class="hint" style="margin-top:8px"><b>前景ブラシ</b>：電柱・電線・看板など、建物より手前にある物を塗ると写真が前に出ます</div>
+    <div class="brushes">
+      <button id="brush_paint">塗る</button><button id="brush_erase">消す</button><button id="brush_off">ブラシOFF</button>
+    </div>
+    <label class="slider"><span>ブラシの太さ</span><input id="brushSize" type="range" min="4" max="160" value="40"><span></span></label>
+    <button id="brushClear" style="width:100%">塗りを全部消す</button>
   </section>
 
   <section>
@@ -162,7 +215,9 @@
   </section>
 </aside>
 <main>
+  <canvas id="photoBg" hidden></canvas>
   <div id="view"></div>
+  <canvas id="fgCanvas" hidden></canvas>
   <div class="toolbar">
     <button data-view="front">正面</button>
     <button data-view="eye">目線</button>

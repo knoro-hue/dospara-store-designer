@@ -335,7 +335,7 @@ function normalize(d) {
  * @param site {floors, floorHeight, storeFloors, frontEdge, parking:'auto'|'on'|'off'}
  * @param dd   要素ごとのデザイン
  */
-export function buildStore(pts, site, dd) {
+export function buildStore(pts, site, dd, opts = {}) {
   const root = new THREE.Group();
   if (pts.length < 3 || signedArea(pts) <= 0) return { root, info: null };
   const d = normalize(dd);
@@ -350,11 +350,18 @@ export function buildStore(pts, site, dd) {
   const fi = Math.min(Math.max(0, site.frontEdge | 0), nE - 1);
   const front = es[fi];
   const L = front.len;
+  // skin=true：写真の建物を活かす「外観アレンジ」。建物本体は描かず、看板・帯・庇などだけを壁面に付ける
+  const skin = !!opts.skin;
 
   // --- 建物本体 ---
   const roofMat = std('#9a9da1', { roughness: 0.95 });
   const mkWall = color => std(color, { map: wallTexture(d.wall.finish) });
-  for (const p of [
+  if (skin) {
+    // 見えない建物（奥の看板が透けないよう奥行きだけ書き込む）
+    const occ = extrudeFootprint(pts, H, new THREE.MeshBasicMaterial({ colorWrite: false }));
+    occ.castShadow = false; occ.receiveShadow = false; occ.renderOrder = -1;
+    root.add(occ);
+  } else for (const p of [
     { y: 0, h: sBottom, mat: mkWall('#bdbcb6') },
     { y: sBottom, h: sTop - sBottom, mat: mkWall(d.wall.color) },
     { y: sTop, h: H - sTop, mat: mkWall(d.wall.upperColor || d.wall.color) },
@@ -367,14 +374,17 @@ export function buildStore(pts, site, dd) {
   const tb = d.wall.topBand;
   const frontTopBand = [];
   const parapetMat = std(d.wall.upperColor || d.wall.color);
+  const topY = skin ? H : H + 0.6;
   for (const e of es) {
     const { g } = edgeFrame(e);
-    g.add(box(e.len, 0.6, 0.2, parapetMat, e.len / 2, H + 0.3, -0.1));
-    for (let f = 1; f < floors; f++) g.add(box(e.len, 0.12, 0.06, std('#666'), e.len / 2, f * fh, 0.02));
+    if (!skin) {
+      g.add(box(e.len, 0.6, 0.2, parapetMat, e.len / 2, H + 0.3, -0.1));
+      for (let f = 1; f < floors; f++) g.add(box(e.len, 0.12, 0.06, std('#666'), e.len / 2, f * fh, 0.02));
+    }
     // 上部の青帯＋水色ライン（写真③）
     if (tb.enabled) {
-      const b1 = box(e.len + 0.02, tb.height, 0.12, std(tb.color), e.len / 2, H + 0.6 - tb.height / 2, 0.07);
-      const b2 = box(e.len + 0.02, 0.14, 0.13, std(tb.lineColor), e.len / 2, H + 0.6 - tb.height - 0.12, 0.075);
+      const b1 = box(e.len + 0.02, tb.height, 0.12, std(tb.color), e.len / 2, topY - tb.height / 2, 0.07);
+      const b2 = box(e.len + 0.02, 0.14, 0.13, std(tb.lineColor), e.len / 2, topY - tb.height - 0.12, 0.075);
       g.add(b1, b2);
       if (e === front) frontTopBand.push(b1, b2);
     }
@@ -383,7 +393,7 @@ export function buildStore(pts, site, dd) {
 
   // --- ドスパラ以外の階は一般的な窓 ---
   const winMat = std('#3d4b57', { roughness: 0.2, metalness: 0.5 });
-  for (const e of es) {
+  if (!skin) for (const e of es) {
     if (e.len < 3) continue;
     const { g } = edgeFrame(e);
     for (let f = 0; f < floors; f++) {
@@ -406,7 +416,7 @@ export function buildStore(pts, site, dd) {
   interiorMat.userData.glow = 0.55;
   const gw = Math.max(2, Math.min(L - 0.8, L * d.glass.ratio));
   const gx0 = (L - gw) / 2;
-  const gh = Math.min(fh - 0.6, fh * d.glass.heightRatio);
+  const gh = skin ? Math.min(3.0, fh * 0.72) : Math.min(fh - 0.6, fh * d.glass.heightRatio);
 
   // 入口位置
   const ew = Math.min(d.entrance.width, gw - 0.4);
@@ -420,7 +430,7 @@ export function buildStore(pts, site, dd) {
   const bays = [];
   for (let i = 0; i < nb; i++) bays.push([gx0 + (gw * i) / nb + (i > 0 ? pw / 2 : 0), gx0 + (gw * (i + 1)) / nb - (i < nb - 1 ? pw / 2 : 0)]);
   const shelfMat = std('#5b5f66');
-  for (let f = fa; f <= fb; f++) {
+  if (!skin) for (let f = fa; f <= fb; f++) {
     const y0 = (f - 1) * fh + 0.1;
     G.add(plane(gw, gh, interiorMat, L / 2, y0 + gh / 2, -0.3));
     for (let x = gx0 + 1; x < gx0 + gw - 1; x += 2.4) G.add(box(1.6, 1.5, 0.4, shelfMat, x, y0 + 0.75, -0.25));
@@ -440,14 +450,16 @@ export function buildStore(pts, site, dd) {
   const ey = sBottom + 0.05;
   const doorH = Math.min(2.4, gh - 0.1);
   const doorGlass = new THREE.MeshPhysicalMaterial({ color: '#d5e7f0', roughness: 0.05, transparent: true, opacity: 0.35 });
-  const isVest = d.canopy.enabled && d.canopy.style === 'vestibule' && sBottom === 0;
+  const isVest = d.canopy.enabled && d.canopy.style === 'vestibule' && sBottom === 0 && !skin;
   const vd = isVest ? Math.max(1.8, d.canopy.depth) : 0;
   const vw = ew + 2.6;
   const doorZ = vd + 0.12;
-  G.add(box(ew + 0.3, doorH + 0.2, 0.18, frameMat, ex, ey + (doorH + 0.2) / 2, doorZ));
-  G.add(box(ew / 2 - 0.05, doorH, 0.05, doorGlass, ex - ew / 4, ey + doorH / 2, doorZ + 0.11));
-  G.add(box(ew / 2 - 0.05, doorH, 0.05, doorGlass, ex + ew / 4, ey + doorH / 2, doorZ + 0.11));
-  if (sBottom === 0) G.add(box(ew, 0.02, 1.4, std('#2f3b33'), ex, 0.03, doorZ + 0.8));
+  if (!skin) {
+    G.add(box(ew + 0.3, doorH + 0.2, 0.18, frameMat, ex, ey + (doorH + 0.2) / 2, doorZ));
+    G.add(box(ew / 2 - 0.05, doorH, 0.05, doorGlass, ex - ew / 4, ey + doorH / 2, doorZ + 0.11));
+    G.add(box(ew / 2 - 0.05, doorH, 0.05, doorGlass, ex + ew / 4, ey + doorH / 2, doorZ + 0.11));
+    if (sBottom === 0) G.add(box(ew, 0.02, 1.4, std('#2f3b33'), ex, 0.03, doorZ + 0.8));
+  }
 
   let vestTop = 0;
   if (isVest) {
@@ -469,13 +481,13 @@ export function buildStore(pts, site, dd) {
     G.add(box(vw + 1.42, 0.12, vd + 0.82, std('#4f9cf0'), ex, vh + ch - 0.18, (vd + 0.8) / 2));
     G.add(flat(vw + 2, vd + 1.4, std(d.wall.apronColor, { roughness: 0.9 }), ex, 0.025, (vd + 1.4) / 2));
     vestTop = vh + ch;
-  } else {
+  } else if (!skin) {
     const entTex = textTexture(ew, 0.32, { bg: '#2a2d33', color: '#fff', text: 'ドスパラ　入口', size: 0.6 });
     G.add(plane(ew, 0.32, new THREE.MeshBasicMaterial({ map: entTex }), ex, ey + doorH + 0.32, 0.2));
   }
 
   // ひさし（平板）
-  if (d.canopy.enabled && d.canopy.style === 'flat') {
+  if (d.canopy.enabled && (d.canopy.style === 'flat' || (skin && d.canopy.style === 'vestibule'))) {
     G.add(box(gw + 0.8, 0.22, d.canopy.depth, std(d.canopy.color), L / 2, sBottom + gh + 0.3, d.canopy.depth / 2));
   }
 
@@ -508,7 +520,7 @@ export function buildStore(pts, site, dd) {
   }
 
   // 窓ポスター
-  if (d.windowBanner.enabled && d.windowBanner.texts.length) {
+  if (!skin && d.windowBanner.enabled && d.windowBanner.texts.length) {
     const pwid = 0.9, ph = Math.min(1.6, gh - 0.6);
     let i = 0;
     for (const [a, b] of bays) {
@@ -529,15 +541,18 @@ export function buildStore(pts, site, dd) {
   let signTopY = H;
   let raisedTop = 0;
   if (sb.enabled) {
-    const baseFloor = fb === floors ? fb : fa;
+    // 外観アレンジでは建物の一番上（屋上の際）に看板を付ける
+    const baseFloor = skin || fb === floors ? floors : fa;
     let low = (baseFloor - 1) * fh + gh + 0.35;
     if (baseFloor === fa && d.canopy.enabled) {
       if (d.canopy.style === 'awning') low = Math.max(low, awnY + awnH + 0.55);
-      if (d.canopy.style === 'flat') low = Math.max(low, sBottom + gh + 0.6);
+      if (d.canopy.style === 'flat' || (skin && d.canopy.style === 'vestibule')) low = Math.max(low, sBottom + gh + 0.6);
     }
-    let high = tb.enabled && baseFloor === floors ? H + 0.6 - tb.height - 0.35 : baseFloor * fh + (baseFloor === floors ? 0.6 : 0);
+    let high = skin
+      ? (baseFloor === floors ? H - 0.25 - (tb.enabled ? tb.height + 0.25 : 0) : baseFloor * fh - 0.2)
+      : tb.enabled && baseFloor === floors ? H + 0.6 - tb.height - 0.35 : baseFloor * fh + (baseFloor === floors ? 0.6 : 0);
     // 白地ロゴの高さが足りない平屋は、正面の壁を上に伸ばす（看板壁）
-    if (sb.style === 'white' && baseFloor === floors) {
+    if (!skin && sb.style === 'white' && baseFloor === floors) {
       const need = sb.height + 0.3 - (high - low);
       if (need > 0) {
         const raise = new THREE.Mesh(new THREE.BoxGeometry(L, need, 0.4), mkWall(d.wall.color));
@@ -573,7 +588,7 @@ export function buildStore(pts, site, dd) {
       if (sb.spotlights) spotlights(G, sx - sw / 2 + 0.5, sx + sw / 2 - 0.5, cy + sh / 2, 0.45, 3);
     } else {
       G.add(plane(sw, sh, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 }), sx, cy, 0.06));
-      if (sb.spotlights) spotlights(G, 0.6, L - 0.6, raisedTop || (tb.enabled ? H + 0.6 : cy + sh / 2), 0.1, 3);
+      if (sb.spotlights) spotlights(G, 0.6, L - 0.6, raisedTop || (tb.enabled ? topY : cy + sh / 2), 0.1, 3);
     }
     if (usePanelWall) {
       const pw2 = Math.min(L * 0.32, 7), ph2 = Math.min(Math.max(sh, 1.6) * 1.1, pw2 * 0.55);
@@ -653,7 +668,7 @@ export function buildStore(pts, site, dd) {
   }
 
   // 外階段（2階以上の店舗）
-  if (sBottom > 0) {
+  if (sBottom > 0 && !skin) {
     const steps = Math.ceil(sBottom / 0.18), run = 0.28, sw = 1.4;
     const dir = ex > L / 2 ? -1 : 1;
     const stairMat = std('#9a9a9a');
@@ -674,9 +689,11 @@ export function buildStore(pts, site, dd) {
   const apron = Math.max(2.0, vd + 1.0);
   const pd = usePark ? Math.max(11, d.parking.depth || 16) : 0;
   const ext = 4;
-  G.add(flat(L + ext * 2, apron, std(d.wall.apronColor, { roughness: 0.95 }), L / 2, 0.015, apron / 2));
+  // 写真合成モードでは地面まわり（歩道・駐車場・道路）は写真のままにする
+  const ground = !opts.photo;
+  if (ground) G.add(flat(L + ext * 2, apron, std(d.wall.apronColor, { roughness: 0.95 }), L / 2, 0.015, apron / 2));
   let stalls = 0;
-  if (usePark) {
+  if (usePark && ground) {
     G.add(flat(L + ext * 2, pd, std('#4a4d52', { roughness: 1 }), L / 2, 0.02, apron + pd / 2));
     const lineMat = new THREE.MeshBasicMaterial({ color: '#f2f2f2' });
     const stopMat = std('#c9c9c4');
@@ -709,14 +726,17 @@ export function buildStore(pts, site, dd) {
   }
   // 道路
   const rz = apron + pd;
-  G.add(flat(L + 80, 10, std('#3b3e43', { roughness: 1 }), L / 2, 0.01, rz + 5));
-  const dashMat = new THREE.MeshBasicMaterial({ color: '#e8e8e8' });
-  for (let x = L / 2 - 40; x < L / 2 + 40; x += 6) G.add(flat(3, 0.15, dashMat, x, 0.02, rz + 5));
+  if (ground) {
+    G.add(flat(L + 80, 10, std('#3b3e43', { roughness: 1 }), L / 2, 0.01, rz + 5));
+    const dashMat = new THREE.MeshBasicMaterial({ color: '#e8e8e8' });
+    for (let x = L / 2 - 40; x < L / 2 + 40; x += 6) G.add(flat(3, 0.15, dashMat, x, 0.02, rz + 5));
+  }
   // ポール看板（写真③：上段 濃紺「ドスパラ」、下段 青「パソコン専門店」）
   if (d.poleSign.enabled) {
     const top = d.poleSign.height, pw3 = 3.0, h1 = 1.4, h2 = 2.0;
-    const px = d.entrance.position === 'right' ? -ext + 1 : L + ext - 1;
-    const pz = rz - 0.8;
+    const px = opts.photo ? (d.entrance.position === 'right' ? -1.5 : L + 1.5) : d.entrance.position === 'right' ? -ext + 1 : L + ext - 1;
+    // 写真合成では道路の位置が分からないので建物の角の少し手前に立てる
+    const pz = opts.photo ? apron + 1.5 : rz - 0.8;
     G.add(box(0.5, top - h1 - h2, 0.5, std('#7d838a', { metalness: 0.5 }), px, (top - h1 - h2) / 2, pz));
     const t1 = textTexture(pw3, h1, { bg: '#16307a', color: '#ffffff', text: 'ドスパラ', size: 0.62 });
     const t2 = canvasTex(pw3, h2, (ctx, w, h) => {
