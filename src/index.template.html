@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ドスパラ店舗デザイナー（3D外観イメージ）</title>
+<style>
+  :root { --red:#e60012; --bg:#f6f6f4; --line:#ddd; --ink:#1d1d1f; --sub:#6b6b70; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; font-family:"Noto Sans JP","Yu Gothic UI","Meiryo",system-ui,sans-serif; color:var(--ink); font-size:13px; }
+  body { display:flex; }
+  aside { width:370px; min-width:370px; height:100%; overflow-y:auto; background:var(--bg); border-right:1px solid var(--line); }
+  header { background:#1d1d1f; color:#fff; padding:12px 16px; border-bottom:4px solid var(--red); }
+  header h1 { margin:0; font-size:16px; letter-spacing:.02em; }
+  header p { margin:4px 0 0; font-size:11px; color:#bbb; }
+  section { padding:12px 16px; border-bottom:1px solid var(--line); }
+  h2 { font-size:13px; margin:0 0 8px; display:flex; align-items:center; gap:6px; }
+  h2::before { content:""; width:4px; height:14px; background:var(--red); border-radius:2px; }
+  label.row { display:grid; grid-template-columns:96px 1fr; align-items:center; gap:8px; margin:5px 0; }
+  label.row > span { color:var(--sub); }
+  input[type=text], input[type=number], select, textarea { width:100%; padding:6px 8px; border:1px solid #c9c9c9; border-radius:6px; font:inherit; background:#fff; }
+  textarea { font-family:ui-monospace,Consolas,monospace; font-size:12px; resize:vertical; }
+  .radios { display:flex; gap:14px; margin:4px 0 6px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  button, .file { display:inline-flex; align-items:center; justify-content:center; padding:7px 10px; border:1px solid #bdbdbd; background:#fff; border-radius:6px; font:inherit; cursor:pointer; }
+  button:hover, .file:hover { border-color:#888; }
+  button.primary { background:var(--red); color:#fff; border-color:var(--red); font-weight:700; }
+  .file input { display:none; }
+  .hint { color:var(--sub); font-size:11px; line-height:1.5; margin:4px 0; }
+  #err { color:var(--red); font-size:12px; min-height:0; }
+  #info { background:#fff; border:1px solid var(--line); border-radius:8px; padding:8px 10px; line-height:1.8; }
+  #info b { color:var(--sub); font-weight:600; margin-right:4px; }
+  #info details { margin-top:4px; } #info summary { cursor:pointer; color:var(--sub); }
+  main { flex:1; position:relative; min-width:0; }
+  #view { position:absolute; inset:0; }
+  #view canvas { width:100%; height:100%; display:block; }
+  .toolbar { position:absolute; top:12px; left:12px; display:flex; gap:6px; flex-wrap:wrap; }
+  .toolbar button { background:rgba(255,255,255,.92); backdrop-filter:blur(4px); }
+  .toolbar label { background:rgba(255,255,255,.92); padding:7px 10px; border-radius:6px; border:1px solid #bdbdbd; display:flex; gap:4px; align-items:center; }
+  .note { position:absolute; bottom:10px; right:12px; font-size:11px; color:#555; background:rgba(255,255,255,.85); padding:4px 8px; border-radius:6px; }
+  #tmplMsg { font-size:12px; color:var(--sub); }
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <h1>ドスパラ店舗デザイナー</h1>
+    <p>候補物件の外形に合わせて、既存店舗をお手本にした外観3Dを作ります</p>
+  </header>
+
+  <section>
+    <h2>物件</h2>
+    <label class="row"><span>物件名</span><input id="siteName" type="text"></label>
+    <label class="row"><span>看板の店名</span><input id="signName" type="text" placeholder="例：○○店（空欄ならお手本のまま）"></label>
+    <div class="radios">
+      <label><input type="radio" name="mode" value="coords"> 座標で指定</label>
+      <label><input type="radio" name="mode" value="rect"> 幅×奥行で指定</label>
+    </div>
+    <div id="coordBox">
+      <textarea id="coords" rows="6" placeholder="35.68500, 139.70000&#10;35.68500, 139.70028&#10;..."></textarea>
+      <div class="hint">Googleマップで建物の角を右クリック→座標をコピーし、1行に1点ずつ貼り付け（3点以上・一周の順）。GeoJSON / KML の貼り付けにも対応。</div>
+    </div>
+    <div id="rectBox" class="grid2">
+      <label class="row" style="grid-template-columns:40px 1fr"><span>幅m</span><input id="rectW" type="number" step="0.5" min="3"></label>
+      <label class="row" style="grid-template-columns:52px 1fr"><span>奥行m</span><input id="rectD" type="number" step="0.5" min="3"></label>
+    </div>
+    <div id="err"></div>
+    <label class="row"><span>階数</span><input id="floors" type="number" min="1" max="12" step="1"></label>
+    <label class="row"><span>階高(m)</span><input id="floorHeight" type="number" min="2.5" max="8" step="0.1"></label>
+    <label class="row"><span>ドスパラ使用階</span><select id="storeFloors"></select></label>
+    <label class="row"><span>正面（道路側）</span><select id="frontEdge"></select></label>
+    <label class="row"><span>駐車場</span>
+      <select id="parking"><option value="auto">お手本に合わせる</option><option value="on">あり</option><option value="off">なし</option></select></label>
+    <div id="info"></div>
+  </section>
+
+  <section>
+    <h2>お手本の店舗</h2>
+    <select id="mixAll"></select>
+    <div class="hint">要素ごとに、どの店舗のデザインを使うか選べます。</div>
+    <div id="mix"></div>
+  </section>
+
+  <section>
+    <h2>出力</h2>
+    <div class="grid2">
+      <button class="primary" id="sheetBtn">上申用4方向シート</button>
+      <button id="pngBtn">今の視点を画像保存</button>
+      <button id="glbBtn">3Dデータ（GLB）</button>
+      <button id="saveProj">物件を保存（JSON）</button>
+      <label class="file">物件を開く<input id="loadProj" type="file" accept=".json"></label>
+    </div>
+  </section>
+
+  <section>
+    <h2>お手本の編集（共同管理）</h2>
+    <select id="tmplSel"></select>
+    <textarea id="tmplJson" rows="12" style="margin-top:6px"></textarea>
+    <div class="grid2" style="margin-top:6px">
+      <button id="tmplApply">編集を反映</button>
+      <button id="tmplDup">複製して新しい店舗</button>
+      <button id="tmplDel">削除</button>
+      <button id="tmplReset">初期状態に戻す</button>
+      <button id="saveTmpl">templates.json 書き出し</button>
+      <label class="file">templates.json 読込<input id="loadTmpl" type="file" accept=".json"></label>
+    </div>
+    <div id="tmplMsg"></div>
+    <div class="hint">色・寸法は仮の値です。実店舗に合わせて直し、「templates.json 書き出し」→ リポジトリの data/templates.json を差し替えてコミットすると全員に反映されます。</div>
+  </section>
+</aside>
+<main>
+  <div id="view"></div>
+  <div class="toolbar">
+    <button data-view="front">正面</button>
+    <button data-view="eye">目線</button>
+    <button data-view="left">左</button>
+    <button data-view="right">右</button>
+    <button data-view="back">背面</button>
+    <button data-view="bird">俯瞰</button>
+    <label><input id="labels" type="checkbox"> 辺番号</label>
+  </div>
+  <div class="note">ドラッグ：回転 ／ 右ドラッグ：移動 ／ ホイール：拡大縮小</div>
+</main>
+<script>/*__BUNDLE__*/</script>
+</body>
+</html>

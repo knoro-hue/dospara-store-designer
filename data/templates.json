@@ -1,0 +1,401 @@
+{
+  "version": 1,
+  "note": "お手本店舗のデザイン型。色・寸法は記事情報からの仮設定（要確認）。実店舗の写真を見て修正し、GitHubにコミットしてください。",
+  "templates": [
+    {
+      "id": "akiba-honten",
+      "name": "秋葉原本店（都市型ビル）",
+      "storeCode": "11",
+      "type": "urban",
+      "memo": "複数階の都市型ビル。1Fにガレリア展示。（仮）",
+      "wall": {
+        "color": "#1f1f22",
+        "upperColor": "#3a3a3e",
+        "finish": "panel"
+      },
+      "signBand": {
+        "enabled": true,
+        "color": "#e60012",
+        "textColor": "#ffffff",
+        "text": "ドスパラ",
+        "subText": "DOSPARA",
+        "height": 1.4,
+        "widthRatio": 1.0,
+        "align": "center"
+      },
+      "glass": {
+        "ratio": 0.85,
+        "heightRatio": 0.82,
+        "mullion": 1.2,
+        "frameColor": "#111111",
+        "tint": "#8fb6c9"
+      },
+      "entrance": {
+        "position": "center",
+        "width": 2.6,
+        "type": "auto"
+      },
+      "canopy": {
+        "enabled": false,
+        "depth": 1.0,
+        "color": "#e60012"
+      },
+      "bladeSign": {
+        "enabled": true,
+        "height": 7.0,
+        "width": 1.0,
+        "side": "right",
+        "color": "#e60012",
+        "text": "ドスパラ"
+      },
+      "poleSign": {
+        "enabled": false,
+        "height": 8.0,
+        "color": "#e60012"
+      },
+      "windowBanner": {
+        "enabled": true,
+        "texts": [
+          "GALLERIA",
+          "PCパーツ",
+          "中古買取"
+        ],
+        "color": "#111111",
+        "textColor": "#ffffff"
+      },
+      "parking": {
+        "enabled": false,
+        "depth": 0,
+        "stallWidth": 2.5
+      }
+    },
+    {
+      "id": "namba",
+      "name": "大阪・なんば店（ビル1〜5F）",
+      "storeCode": "",
+      "type": "urban",
+      "memo": "ビルの1〜5Fを使う多層型。（仮）",
+      "wall": {
+        "color": "#2b2b2b",
+        "upperColor": "#444448",
+        "finish": "panel"
+      },
+      "signBand": {
+        "enabled": true,
+        "color": "#e60012",
+        "textColor": "#ffffff",
+        "text": "ドスパラ",
+        "subText": "体験型PC専門店",
+        "height": 1.2,
+        "widthRatio": 1.0,
+        "align": "left"
+      },
+      "glass": {
+        "ratio": 0.75,
+        "heightRatio": 0.8,
+        "mullion": 1.5,
+        "frameColor": "#222222",
+        "tint": "#9cc0d2"
+      },
+      "entrance": {
+        "position": "left",
+        "width": 2.2,
+        "type": "auto"
+      },
+      "canopy": {
+        "enabled": false,
+        "depth": 0.8,
+        "color": "#222222"
+      },
+      "bladeSign": {
+        "enabled": true,
+        "height": 12.0,
+        "width": 1.2,
+        "side": "left",
+        "color": "#e60012",
+        "text": "ドスパラ"
+      },
+      "poleSign": {
+        "enabled": false,
+        "height": 8.0,
+        "color": "#e60012"
+      },
+      "windowBanner": {
+        "enabled": true,
+        "texts": [
+          "体験型PC専門店",
+          "スマホ買取"
+        ],
+        "color": "#e60012",
+        "textColor": "#ffffff"
+      },
+      "parking": {
+        "enabled": false,
+        "depth": 0,
+        "stallWidth": 2.5
+      }
+    },
+    {
+      "id": "sakai-shichido",
+      "name": "堺七道店（2F単フロア・ロードサイド）",
+      "storeCode": "",
+      "type": "roadside-2f",
+      "memo": "1Fは別店舗と駐車場、2F単フロア約595㎡、外階段。駐車場は共用31台。（仮）",
+      "wall": {
+        "color": "#f1f1ef",
+        "upperColor": "#f1f1ef",
+        "finish": "panel"
+      },
+      "signBand": {
+        "enabled": true,
+        "color": "#e60012",
+        "textColor": "#ffffff",
+        "text": "ドスパラ",
+        "subText": "パソコン・パーツ・中古買取",
+        "height": 1.8,
+        "widthRatio": 0.7,
+        "align": "center"
+      },
+      "glass": {
+        "ratio": 0.55,
+        "heightRatio": 0.7,
+        "mullion": 1.8,
+        "frameColor": "#666666",
+        "tint": "#a9c6d4"
+      },
+      "entrance": {
+        "position": "right",
+        "width": 2.0,
+        "type": "auto"
+      },
+      "canopy": {
+        "enabled": false,
+        "depth": 1.2,
+        "color": "#e60012"
+      },
+      "bladeSign": {
+        "enabled": false,
+        "height": 5.0,
+        "width": 1.0,
+        "side": "right",
+        "color": "#e60012",
+        "text": "ドスパラ"
+      },
+      "poleSign": {
+        "enabled": true,
+        "height": 9.0,
+        "color": "#e60012"
+      },
+      "windowBanner": {
+        "enabled": true,
+        "texts": [
+          "パソコン買取",
+          "スマホ買取"
+        ],
+        "color": "#e60012",
+        "textColor": "#ffffff"
+      },
+      "parking": {
+        "enabled": true,
+        "depth": 16,
+        "stallWidth": 2.5
+      }
+    },
+    {
+      "id": "tokushima-sumiyoshi",
+      "name": "徳島住吉店（路面独立・専用駐車場）",
+      "storeCode": "",
+      "type": "roadside",
+      "memo": "県道沿い、店舗約460㎡、専用駐車場23台。（仮）",
+      "wall": {
+        "color": "#e9e9e6",
+        "upperColor": "#e9e9e6",
+        "finish": "panel"
+      },
+      "signBand": {
+        "enabled": true,
+        "color": "#e60012",
+        "textColor": "#ffffff",
+        "text": "ドスパラ",
+        "subText": "パソコン専門店",
+        "height": 2.0,
+        "widthRatio": 1.0,
+        "align": "center"
+      },
+      "glass": {
+        "ratio": 0.7,
+        "heightRatio": 0.72,
+        "mullion": 1.6,
+        "frameColor": "#555555",
+        "tint": "#a3c3d3"
+      },
+      "entrance": {
+        "position": "center",
+        "width": 2.6,
+        "type": "auto"
+      },
+      "canopy": {
+        "enabled": true,
+        "depth": 1.5,
+        "color": "#2a2a2a"
+      },
+      "bladeSign": {
+        "enabled": false,
+        "height": 5.0,
+        "width": 1.0,
+        "side": "right",
+        "color": "#e60012",
+        "text": "ドスパラ"
+      },
+      "poleSign": {
+        "enabled": true,
+        "height": 8.0,
+        "color": "#e60012"
+      },
+      "windowBanner": {
+        "enabled": true,
+        "texts": [
+          "中古PC",
+          "スマホ買取",
+          "修理・サポート"
+        ],
+        "color": "#e60012",
+        "textColor": "#ffffff"
+      },
+      "parking": {
+        "enabled": true,
+        "depth": 17,
+        "stallWidth": 2.5
+      }
+    },
+    {
+      "id": "fukui-hinode",
+      "name": "福井日之出店（駅近ロードサイド）",
+      "storeCode": "",
+      "type": "roadside",
+      "memo": "駅近の大型店、駐車場20台。（仮）",
+      "wall": {
+        "color": "#d9d9d6",
+        "upperColor": "#c8c8c4",
+        "finish": "concrete"
+      },
+      "signBand": {
+        "enabled": true,
+        "color": "#e60012",
+        "textColor": "#ffffff",
+        "text": "ドスパラ",
+        "subText": "DOSPARA",
+        "height": 1.6,
+        "widthRatio": 0.85,
+        "align": "left"
+      },
+      "glass": {
+        "ratio": 0.6,
+        "heightRatio": 0.75,
+        "mullion": 1.5,
+        "frameColor": "#444444",
+        "tint": "#9fbfce"
+      },
+      "entrance": {
+        "position": "left",
+        "width": 2.4,
+        "type": "auto"
+      },
+      "canopy": {
+        "enabled": true,
+        "depth": 1.2,
+        "color": "#e60012"
+      },
+      "bladeSign": {
+        "enabled": false,
+        "height": 5.0,
+        "width": 1.0,
+        "side": "right",
+        "color": "#e60012",
+        "text": "ドスパラ"
+      },
+      "poleSign": {
+        "enabled": false,
+        "height": 8.0,
+        "color": "#e60012"
+      },
+      "windowBanner": {
+        "enabled": true,
+        "texts": [
+          "GALLERIA",
+          "中古買取"
+        ],
+        "color": "#111111",
+        "textColor": "#ffffff"
+      },
+      "parking": {
+        "enabled": true,
+        "depth": 16,
+        "stallWidth": 2.5
+      }
+    },
+    {
+      "id": "odawara-frespo",
+      "name": "フレスポ小田原（モール区画）",
+      "storeCode": "",
+      "type": "mall",
+      "memo": "大型ショッピングセンターの1F区画。共用駐車場。（仮）",
+      "wall": {
+        "color": "#cbbfae",
+        "upperColor": "#cbbfae",
+        "finish": "tile"
+      },
+      "signBand": {
+        "enabled": true,
+        "color": "#e60012",
+        "textColor": "#ffffff",
+        "text": "ドスパラ",
+        "subText": "",
+        "height": 1.3,
+        "widthRatio": 0.6,
+        "align": "center"
+      },
+      "glass": {
+        "ratio": 0.9,
+        "heightRatio": 0.85,
+        "mullion": 1.4,
+        "frameColor": "#333333",
+        "tint": "#a6c6d6"
+      },
+      "entrance": {
+        "position": "center",
+        "width": 3.0,
+        "type": "auto"
+      },
+      "canopy": {
+        "enabled": true,
+        "depth": 2.0,
+        "color": "#5b5249"
+      },
+      "bladeSign": {
+        "enabled": false,
+        "height": 5.0,
+        "width": 1.0,
+        "side": "right",
+        "color": "#e60012",
+        "text": "ドスパラ"
+      },
+      "poleSign": {
+        "enabled": false,
+        "height": 8.0,
+        "color": "#e60012"
+      },
+      "windowBanner": {
+        "enabled": false,
+        "texts": [],
+        "color": "#e60012",
+        "textColor": "#ffffff"
+      },
+      "parking": {
+        "enabled": false,
+        "depth": 0,
+        "stallWidth": 2.5
+      }
+    }
+  ]
+}
