@@ -6,9 +6,10 @@ import { buildStore, edgeLabels, parseFloors } from './builder.js';
 import defaultTemplates from '../data/templates.json';
 
 const ELEMENTS = [
-  ['wall', '外壁'], ['signBand', '看板帯'], ['glass', 'ガラス面'], ['entrance', '入口'],
-  ['canopy', 'ひさし'], ['bladeSign', '袖看板'], ['poleSign', 'ポール看板'],
-  ['windowBanner', '窓ポスター'], ['parking', '駐車場'],
+  ['wall', '外壁・上部帯'], ['signBand', 'ロゴ看板'], ['subPanel', 'デジタル✚ドック'], ['roofSign', '屋上看板'],
+  ['glass', 'ガラス面'], ['entrance', '入口'], ['canopy', '庇・風除室'], ['sideSign', '側面看板'],
+  ['bladeSign', '袖看板'], ['poleSign', 'ポール看板'], ['windowBanner', '窓ポスター'], ['nobori', 'のぼり'],
+  ['parking', '駐車場'],
 ];
 const LS_KEY = 'dospara-store-designer:v1';
 const $ = id => document.getElementById(id);
@@ -23,20 +24,25 @@ let templates = structuredClone(defaultTemplates.templates);
 let state = {
   site: {
     name: '候補物件（サンプル）', signName: '', mode: 'coords', coordsText: SAMPLE, rectW: 24, rectD: 20,
-    floors: 1, floorHeight: 5, storeFloors: '1', frontEdge: -1, parking: 'auto',
+    floors: 1, floorHeight: 6, storeFloors: '1', frontEdge: -1, parking: 'auto',
   },
-  mix: Object.fromEntries(ELEMENTS.map(([k]) => [k, 'tokushima-sumiyoshi'])),
+  mix: Object.fromEntries(ELEMENTS.map(([k]) => [k, 'photo-koriyama'])),
   showLabels: true,
 };
 
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
-    if (s) { if (s.templates?.length) templates = s.templates; if (s.state) state = { ...state, ...s.state, site: { ...state.site, ...s.state.site } }; }
+    if (s) {
+      // お手本の版が変わったら初期データに戻す（物件の入力は残す）
+      const sameVer = s.tv === defaultTemplates.version;
+      if (sameVer && s.templates?.length) templates = s.templates;
+      if (s.state) state = { ...state, ...s.state, site: { ...state.site, ...s.state.site }, mix: sameVer ? { ...state.mix, ...s.state.mix } : state.mix };
+    }
   } catch (e) { /* 保存領域が使えない環境 */ }
 }
 function save() {
-  try { localStorage.setItem(LS_KEY, JSON.stringify({ templates, state })); } catch (e) { /* 無視 */ }
+  try { localStorage.setItem(LS_KEY, JSON.stringify({ tv: defaultTemplates.version, templates, state })); } catch (e) { /* 無視 */ }
 }
 
 // ---------- 3D ----------
@@ -150,7 +156,7 @@ function setView(kind, cam = camera, ctl = controls) {
     case 'bird': pos = rot(n, 25).multiplyScalar(dist * 0.8).setY(dist * 1.1); break;
     case 'eye': pos = info.frontMid.clone().add(n.clone().multiplyScalar(Math.max(25, R * 1.7))).setY(1.6);
       target.set(info.frontMid.x, Math.min(H, 6) * 0.55, info.frontMid.z); break;
-    default: pos = rot(n, 25).multiplyScalar(dist).setY(H * 0.5 + 4);
+    default: pos = rot(n, -28).multiplyScalar(dist).setY(H * 0.5 + 4);
   }
   cam.position.copy(pos);
   ctl.target.copy(target);
@@ -313,7 +319,7 @@ function bindSite() {
     state.site = { ...state.site, ...j.site }; state.mix = { ...state.mix, ...j.mix };
     refreshForm(); rebuild(true);
   }));
-  $('saveTmpl').addEventListener('click', () => downloadText(JSON.stringify({ version: 1, note: defaultTemplates.note, templates }, null, 2), 'templates.json'));
+  $('saveTmpl').addEventListener('click', () => downloadText(JSON.stringify({ version: defaultTemplates.version, note: defaultTemplates.note, templates }, null, 2), 'templates.json'));
   $('loadTmpl').addEventListener('change', e => readFile(e, j => {
     if (!Array.isArray(j.templates)) throw new Error('templates.json ではありません');
     templates = j.templates; renderMix(); rebuild();
@@ -364,7 +370,7 @@ function exportSheet() {
   out.width = W * 2 + pad * 3; out.height = head + Hh * 2 + pad * 3 + foot;
   const c = out.getContext('2d');
   c.fillStyle = '#fff'; c.fillRect(0, 0, out.width, out.height);
-  c.fillStyle = '#e60012'; c.fillRect(0, 0, out.width, 10);
+  c.fillStyle = '#1f5fd6'; c.fillRect(0, 0, out.width, 10);
   c.fillStyle = '#111'; c.font = '700 40px "Noto Sans JP","Yu Gothic","Meiryo",sans-serif';
   c.fillText(`${state.site.name}　店舗外観イメージ`, pad, 70);
   c.font = '400 22px "Noto Sans JP","Yu Gothic","Meiryo",sans-serif'; c.fillStyle = '#555';
