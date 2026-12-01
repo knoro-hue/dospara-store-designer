@@ -235,7 +235,12 @@ function wallTexture(finish) {
 
 // ---------- 共通ヘルパー ----------
 const std = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, metalness: 0.05, ...extra });
-const lit = (tex, k = 0.3) => new THREE.MeshStandardMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: k, roughness: 0.6 });
+// 光る素材（夜景モードで明るくなる）
+const lit = (tex, k = 0.3) => {
+  const m = new THREE.MeshStandardMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: k, roughness: 0.6 });
+  m.userData.glow = k;
+  return m;
+};
 
 function box(w, h, d, mat, x, y, z) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -278,6 +283,7 @@ function extrudeFootprint(pts, h, mats) {
 function spotlights(G, x0, x1, y, z, spacing = 2.4) {
   const arm = std('#d8d8d8', { metalness: 0.5 });
   const head = std('#eeeeee', { metalness: 0.3, emissive: '#fff8e0', emissiveIntensity: 0.2 });
+  head.userData.glow = 0.2;
   const n = Math.max(1, Math.floor((x1 - x0) / spacing));
   for (let i = 0; i <= n; i++) {
     const x = x0 + ((x1 - x0) * i) / n;
@@ -397,6 +403,7 @@ export function buildStore(pts, site, dd) {
   const frameMat = std(d.glass.frameColor, { metalness: 0.4, roughness: 0.4 });
   const pillarMat = mkWall(d.glass.pillarColor || d.wall.color);
   const interiorMat = new THREE.MeshStandardMaterial({ color: '#fff7e6', emissive: '#fff1d6', emissiveIntensity: 0.55 });
+  interiorMat.userData.glow = 0.55;
   const gw = Math.max(2, Math.min(L - 0.8, L * d.glass.ratio));
   const gx0 = (L - gw) / 2;
   const gh = Math.min(fh - 0.6, fh * d.glass.heightRatio);

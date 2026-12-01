@@ -3,55 +3,105 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
 <title>ドスパラ店舗デザイナー（3D外観イメージ）</title>
 <style>
-  :root { --red:#1f5fd6; --bg:#f6f6f4; --line:#ddd; --ink:#1d1d1f; --sub:#6b6b70; }
+  :root { --blue:#1f5fd6; --bg:#f6f7f9; --line:#dfe2e7; --ink:#1d1f24; --sub:#6b6f78; --warn:#d97706; --err:#c62828; }
   * { box-sizing: border-box; }
   html, body { margin:0; height:100%; font-family:"Noto Sans JP","Yu Gothic UI","Meiryo",system-ui,sans-serif; color:var(--ink); font-size:13px; }
   body { display:flex; }
-  aside { width:370px; min-width:370px; height:100%; overflow-y:auto; background:var(--bg); border-right:1px solid var(--line); }
-  header { background:#1d1d1f; color:#fff; padding:12px 16px; border-bottom:4px solid var(--red); }
+  aside { width:380px; min-width:380px; height:100%; overflow-y:auto; background:var(--bg); border-right:1px solid var(--line); }
+  header { background:#14181f; color:#fff; padding:12px 16px; border-bottom:4px solid var(--blue); position:sticky; top:0; z-index:2; }
   header h1 { margin:0; font-size:16px; letter-spacing:.02em; }
-  header p { margin:4px 0 0; font-size:11px; color:#bbb; }
+  header p { margin:4px 0 0; font-size:11px; color:#aab; }
   section { padding:12px 16px; border-bottom:1px solid var(--line); }
   h2 { font-size:13px; margin:0 0 8px; display:flex; align-items:center; gap:6px; }
-  h2::before { content:""; width:4px; height:14px; background:var(--red); border-radius:2px; }
-  label.row { display:grid; grid-template-columns:96px 1fr; align-items:center; gap:8px; margin:5px 0; }
+  h2::before { content:""; width:4px; height:14px; background:var(--blue); border-radius:2px; }
+  label.row { display:grid; grid-template-columns:100px 1fr; align-items:center; gap:8px; margin:5px 0; }
   label.row > span { color:var(--sub); }
-  input[type=text], input[type=number], select, textarea { width:100%; padding:6px 8px; border:1px solid #c9c9c9; border-radius:6px; font:inherit; background:#fff; }
+  input[type=text], input[type=number], input[type=password], select, textarea { width:100%; padding:6px 8px; border:1px solid #c9ccd2; border-radius:6px; font:inherit; background:#fff; }
+  input:focus, select:focus, textarea:focus { outline:2px solid #bcd0f7; border-color:var(--blue); }
   textarea { font-family:ui-monospace,Consolas,monospace; font-size:12px; resize:vertical; }
   .radios { display:flex; gap:14px; margin:4px 0 6px; }
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
-  button, .file { display:inline-flex; align-items:center; justify-content:center; padding:7px 10px; border:1px solid #bdbdbd; background:#fff; border-radius:6px; font:inherit; cursor:pointer; }
-  button:hover, .file:hover { border-color:#888; }
-  button.primary { background:var(--red); color:#fff; border-color:var(--red); font-weight:700; }
+  button, .file { display:inline-flex; align-items:center; justify-content:center; gap:4px; padding:7px 10px; border:1px solid #bfc3ca; background:#fff; border-radius:6px; font:inherit; cursor:pointer; color:var(--ink); }
+  button:hover:not(:disabled), .file:hover { border-color:#7d8594; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.primary { background:var(--blue); color:#fff; border-color:var(--blue); font-weight:700; }
   .file input { display:none; }
-  .hint { color:var(--sub); font-size:11px; line-height:1.5; margin:4px 0; }
-  #err { color:var(--red); font-size:12px; min-height:0; }
-  #info { background:#fff; border:1px solid var(--line); border-radius:8px; padding:8px 10px; line-height:1.8; }
+  .hint { color:var(--sub); font-size:11px; line-height:1.6; margin:4px 0; }
+  .errtxt { color:var(--err); }
+  #err { color:var(--err); font-size:12px; }
+  #info { background:#fff; border:1px solid var(--line); border-radius:8px; padding:8px 10px; line-height:1.8; margin-top:8px; }
   #info b { color:var(--sub); font-weight:600; margin-right:4px; }
-  #info details { margin-top:4px; } #info summary { cursor:pointer; color:var(--sub); }
+  .share { background:#eef3fd; }
+  #ghState { font-size:12px; margin-bottom:6px; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  #ghCurrent { font-size:12px; margin:6px 0 8px; line-height:1.6; }
+  .dot { width:8px; height:8px; border-radius:50%; background:#aab; display:inline-block; }
+  .dot.ok { background:#2e9d5b; }
+  .badge { font-size:11px; padding:1px 6px; border-radius:10px; background:#e3f3e8; color:#246b40; }
+  .badge.warn { background:#fdf0d9; color:#8a4b00; }
   main { flex:1; position:relative; min-width:0; }
   #view { position:absolute; inset:0; }
   #view canvas { width:100%; height:100%; display:block; }
   .toolbar { position:absolute; top:12px; left:12px; display:flex; gap:6px; flex-wrap:wrap; }
-  .toolbar button { background:rgba(255,255,255,.92); backdrop-filter:blur(4px); }
-  .toolbar label { background:rgba(255,255,255,.92); padding:7px 10px; border-radius:6px; border:1px solid #bdbdbd; display:flex; gap:4px; align-items:center; }
+  .toolbar button, .toolbar label { background:rgba(255,255,255,.92); backdrop-filter:blur(4px); }
+  .toolbar label { padding:7px 10px; border-radius:6px; border:1px solid #bfc3ca; display:flex; gap:4px; align-items:center; }
+  #nightBtn.on { background:#14203c; color:#ffe9a8; border-color:#14203c; }
   .note { position:absolute; bottom:10px; right:12px; font-size:11px; color:#555; background:rgba(255,255,255,.85); padding:4px 8px; border-radius:6px; }
-  #tmplMsg { font-size:12px; color:var(--sub); }
+  #busy { position:absolute; top:12px; right:12px; background:#14181f; color:#fff; padding:8px 12px; border-radius:8px; font-size:12px; }
+  #toasts { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); display:flex; flex-direction:column; gap:6px; z-index:50; }
+  .toast { background:#14181f; color:#fff; padding:10px 14px; border-radius:8px; opacity:0; transform:translateY(8px); transition:.25s; max-width:560px; box-shadow:0 6px 20px rgba(0,0,0,.2); }
+  .toast.show { opacity:1; transform:none; }
+  .toast.err { background:var(--err); }
+  dialog { border:none; border-radius:12px; padding:0; box-shadow:0 20px 60px rgba(0,0,0,.3); max-width:94vw; }
+  dialog::backdrop { background:rgba(10,14,20,.45); }
+  .dlg-head { display:flex; justify-content:space-between; align-items:center; padding:14px 18px; border-bottom:1px solid var(--line); }
+  .dlg-head h3 { margin:0; font-size:15px; }
+  .dlg-body { padding:14px 18px; }
+  .dlg-foot { display:flex; justify-content:space-between; gap:8px; padding:12px 18px; border-top:1px solid var(--line); background:var(--bg); }
+  #ghDialog { width:520px; }
+  #ghListDialog { width:960px; }
+  .steps { margin:0 0 10px; padding-left:18px; line-height:1.7; color:#333; font-size:12px; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:12px; max-height:62vh; overflow:auto; padding:2px; }
+  .card { border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#fff; display:flex; flex-direction:column; }
+  .card.active { outline:2px solid var(--blue); }
+  .thumb { height:130px; background:#e6ebf1 center/cover no-repeat; }
+  .meta { padding:8px 10px; display:flex; flex-direction:column; gap:2px; flex:1; }
+  .meta small { color:var(--sub); }
+  .meta .memo { color:#444; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .actions { display:flex; gap:6px; padding:0 10px 10px; }
+  .actions button { flex:1; }
+  #tmplMemo { font-size:11px; color:#444; background:#fff; border:1px solid var(--line); border-radius:6px; padding:6px 8px; margin-top:6px; line-height:1.6; }
+  #tmplMemo:empty { display:none; }
+  #tmplMsg, #tmplSource { font-size:12px; color:var(--sub); margin-top:4px; }
 </style>
 </head>
 <body>
 <aside>
   <header>
     <h1>ドスパラ店舗デザイナー</h1>
-    <p>候補物件の外形に合わせて、既存店舗をお手本にした外観3Dを作ります</p>
+    <p>候補物件の外形に合わせて、既存店舗をお手本にした外観3Dを建てます</p>
   </header>
+
+  <section class="share">
+    <h2>共有（GitHub）</h2>
+    <div id="ghState"></div>
+    <div class="grid2">
+      <button id="ghListBtn">物件一覧</button>
+      <button class="primary" id="ghSaveBtn" title="Ctrl+S">共有に保存</button>
+      <button id="ghNewBtn">新しい物件</button>
+      <button id="ghLinkBtn">共有リンクをコピー</button>
+    </div>
+    <div id="ghCurrent"></div>
+    <button id="ghSettingsBtn" style="width:100%">接続設定</button>
+  </section>
 
   <section>
     <h2>物件</h2>
     <label class="row"><span>物件名</span><input id="siteName" type="text"></label>
-    <label class="row"><span>看板の店名</span><input id="signName" type="text" placeholder="例：○○店（空欄ならお手本のまま）"></label>
+    <label class="row"><span>看板の店名</span><input id="signName" type="text" placeholder="例：○○店（空欄ならロゴのみ）"></label>
+    <label class="row"><span>メモ</span><input id="siteMemo" type="text" placeholder="家賃入札・面積条件など"></label>
     <div class="radios">
       <label><input type="radio" name="mode" value="coords"> 座標で指定</label>
       <label><input type="radio" name="mode" value="rect"> 幅×奥行で指定</label>
@@ -66,7 +116,7 @@
     </div>
     <div id="err"></div>
     <label class="row"><span>階数</span><input id="floors" type="number" min="1" max="12" step="1"></label>
-    <label class="row"><span>階高(m)</span><input id="floorHeight" type="number" min="2.5" max="8" step="0.1"></label>
+    <label class="row"><span>階高(m)</span><input id="floorHeight" type="number" min="2.5" max="9" step="0.1"></label>
     <label class="row"><span>ドスパラ使用階</span><select id="storeFloors"></select></label>
     <label class="row"><span>正面（道路側）</span><select id="frontEdge"></select></label>
     <label class="row"><span>駐車場</span>
@@ -87,25 +137,28 @@
       <button class="primary" id="sheetBtn">上申用4方向シート</button>
       <button id="pngBtn">今の視点を画像保存</button>
       <button id="glbBtn">3Dデータ（GLB）</button>
-      <button id="saveProj">物件を保存（JSON）</button>
-      <label class="file">物件を開く<input id="loadProj" type="file" accept=".json"></label>
+      <button id="saveProj">物件をファイル保存</button>
+      <label class="file">物件ファイルを開く<input id="loadProj" type="file" accept=".json"></label>
     </div>
   </section>
 
   <section>
-    <h2>お手本の編集（共同管理）</h2>
+    <h2>お手本の編集</h2>
     <select id="tmplSel"></select>
+    <div id="tmplMemo"></div>
     <textarea id="tmplJson" rows="12" style="margin-top:6px"></textarea>
     <div class="grid2" style="margin-top:6px">
       <button id="tmplApply">編集を反映</button>
       <button id="tmplDup">複製して新しい店舗</button>
       <button id="tmplDel">削除</button>
-      <button id="tmplReset">初期状態に戻す</button>
-      <button id="saveTmpl">templates.json 書き出し</button>
-      <label class="file">templates.json 読込<input id="loadTmpl" type="file" accept=".json"></label>
+      <button id="tmplReset">初期データに戻す</button>
+      <button id="ghTmplSave" class="primary">お手本を共有に保存</button>
+      <button id="ghTmplLoad">共有から読み直す</button>
+      <button id="saveTmpl">ファイルに書き出し</button>
+      <label class="file">ファイルから読込<input id="loadTmpl" type="file" accept=".json"></label>
     </div>
+    <div id="tmplSource"></div>
     <div id="tmplMsg"></div>
-    <div class="hint">色・寸法は仮の値です。実店舗に合わせて直し、「templates.json 書き出し」→ リポジトリの data/templates.json を差し替えてコミットすると全員に反映されます。</div>
   </section>
 </aside>
 <main>
@@ -117,10 +170,45 @@
     <button data-view="right">右</button>
     <button data-view="back">背面</button>
     <button data-view="bird">俯瞰</button>
+    <button id="nightBtn">夜景</button>
     <label><input id="labels" type="checkbox"> 辺番号</label>
   </div>
+  <div id="busy" hidden></div>
   <div class="note">ドラッグ：回転 ／ 右ドラッグ：移動 ／ ホイール：拡大縮小</div>
 </main>
+<div id="toasts"></div>
+
+<dialog id="ghDialog">
+  <form id="ghForm">
+    <div class="dlg-head"><h3>共有リポジトリへの接続</h3><button type="button" data-close>✕</button></div>
+    <div class="dlg-body">
+      <ol class="steps">
+        <li>物件データ用に <b>非公開（Private）</b> リポジトリを1つ作る（例：<code>dospara-store-designer-data</code>）</li>
+        <li>GitHub → Settings → Developer settings → <b>Fine-grained tokens</b> でトークンを作成。対象はそのリポジトリだけ、権限は <b>Contents: Read and write</b></li>
+        <li>下に入力して「接続」。トークンはこのPCのブラウザ内だけに保存され、GitHub以外には送りません</li>
+      </ol>
+      <label class="row"><span>オーナー</span><input id="ghOwner" type="text" placeholder="例：knoro-hue" required></label>
+      <label class="row"><span>リポジトリ</span><input id="ghRepo" type="text" placeholder="例：dospara-store-designer-data"></label>
+      <label class="row"><span>ブランチ</span><input id="ghBranch" type="text" placeholder="main"></label>
+      <label class="row"><span>トークン</span><input id="ghToken" type="password" autocomplete="off" placeholder="github_pat_..." required></label>
+      <label class="row"><span>表示名</span><input id="ghUser" type="text" placeholder="例：店舗開発 山田（更新履歴に残ります）"></label>
+      <div id="ghMsg" class="errtxt"></div>
+    </div>
+    <div class="dlg-foot">
+      <button type="button" id="ghDisconnect">接続解除</button>
+      <div style="display:flex;gap:8px"><button type="button" data-close>キャンセル</button><button class="primary" type="submit">接続</button></div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="ghListDialog">
+  <div class="dlg-head"><h3>共有の物件一覧</h3><button type="button" data-close>✕</button></div>
+  <div class="dlg-body">
+    <input id="ghFilter" type="text" placeholder="物件名・メモで絞り込み" style="margin-bottom:10px">
+    <div id="ghListBody"></div>
+  </div>
+</dialog>
+
 <script>/*__BUNDLE__*/</script>
 </body>
 </html>
