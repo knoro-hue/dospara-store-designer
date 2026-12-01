@@ -116,7 +116,8 @@ function bandTexture(wM, hM, sb, sub) {
       ctx.fillStyle = '#163f9e'; ctx.fillRect(0, h * 0.92, w, h * 0.08);
     }
     const hasTag = !!(sb.tagline && sb.tagline.trim());
-    const logoH = hasTag ? h * 0.56 : h * 0.74;
+    const hasSub = !!(sb.subText && sb.subText.trim());
+    const logoH = hasTag ? h * 0.56 : hasSub ? h * 0.6 : h * 0.74;
     const usePanel = sub && sub.enabled && sub.placement === 'band';
     const logoAreaW = usePanel ? w * 0.52 : w;
     const lw = Math.min(logoAreaW * 0.9, logoH * 3.4);
@@ -125,8 +126,8 @@ function bandTexture(wM, hM, sb, sub) {
     drawLogo(ctx, lx, h * 0.05, lw, logoH, sb.logoColor, onBlue);
     if (sb.subText && sb.subText.trim()) {
       ctx.fillStyle = onBlue ? '#ffffff' : sb.logoColor; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-      fitText(ctx, sb.subText, w * 0.3, h * 0.13, 700);
-      ctx.fillText(sb.subText, lx, h * 0.84);
+      fitText(ctx, sb.subText, lw, h * 0.12, 700);
+      ctx.fillText(sb.subText, lx + lw * 0.04, h * 0.82);
     }
     if (hasTag) {
       ctx.textBaseline = 'middle';

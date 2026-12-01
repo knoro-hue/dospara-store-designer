@@ -384,7 +384,9 @@ function exportSheet() {
   const i = current.info;
   const lines = [
     `建築面積 ${i.area.toFixed(1)}㎡（${i.tsubo.toFixed(1)}坪）／ 売場 ${i.fa === i.fb ? i.fa + 'F' : i.fa + '〜' + i.fb + 'F'} 約${i.floorAreaStore.toFixed(0)}㎡ ／ ${i.floors}階建・高さ${i.H.toFixed(1)}m ／ 正面 ${i.frontLen.toFixed(1)}m ／ 駐車 ${i.usePark ? i.stalls + '台（目安）' : 'なし'}`,
-    'お手本：' + ELEMENTS.map(([k, l]) => `${l}=${((templates.find(t => t.id === state.mix[k]) || {}).name || '').replace(/（.*?）/, '')}`).join('　'),
+    new Set(ELEMENTS.map(([k]) => state.mix[k])).size === 1
+      ? 'お手本：' + ((templates.find(t => t.id === state.mix.wall) || {}).name || '')
+      : 'お手本：' + ELEMENTS.map(([k, l]) => `${l}=${((templates.find(t => t.id === state.mix[k]) || {}).name || '').replace(/（.*?）/, '')}`).join('　'),
   ];
   c.fillStyle = '#222'; c.font = '400 22px "Noto Sans JP","Yu Gothic","Meiryo",sans-serif';
   const fy = head + Hh * 2 + pad * 3 + 40;
